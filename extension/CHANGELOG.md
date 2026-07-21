@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.0.10
+
+### Added
+
+- **Add to Chat (Ctrl/Cmd+L)** — select text in Flutter Console+ and press `Ctrl+L` / `Cmd+L` (or right-click → **Add to Chat**) to send the selection into the IDE chat, similar to the integrated Terminal. Prefills chat with the selected text directly (no temp file / no editor tab). Clipboard fallback if chat open is unavailable.
+
+### Changed
+
+- Default `flutterDebuggerPlus.lineHeight` is now **1.8** (was 1.45).
+
+### Fixed
+
+- **Webview script crash → no logs / no colors.** ANSI regexes inside `getHtml()`'s TypeScript template literal used a bare `\x1b`. The template cooks that into a raw ESC byte in the HTML, which makes the browser regex invalid (`Unmatched ')'`) and aborts the entire webview IIFE — so nothing renders. Escapes are now correctly double-escaped for the template→browser pipeline (`\\x1b`, `\\s`, `\\w`, …), full ANSI parsing (16/256/truecolor) is restored for packages like [`logger`](https://pub.dev/packages/logger), and `npm run smoke` verifies getHtml output before packaging.
+- **File-link underline color** — path underlines now use the same color as the surrounding ANSI/log text (e.g. red error lines keep a red underline).
+
 ## 0.0.9
 
 ### Added

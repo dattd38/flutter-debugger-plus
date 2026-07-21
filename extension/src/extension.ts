@@ -167,6 +167,7 @@ async function openFileAtLine(filePath: string, line: number, col: number, pkg?:
 class ConsoleViewProvider implements vscode.WebviewViewProvider {
   public static readonly viewType = 'flutterDebuggerPlus.consoleView';
   private view?: vscode.WebviewView;
+  private pendingRevealText?: string;
 
   constructor(
     private readonly context: vscode.ExtensionContext,
@@ -221,6 +222,11 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
         logs: this.store.all(),
         tooltipDurationMs: this.tooltipDurationMs()
       });
+      if (this.pendingRevealText) {
+        const text = this.pendingRevealText;
+        this.pendingRevealText = undefined;
+        webviewView.webview.postMessage({ type: 'revealText', text });
+      }
     };
 
     webviewView.webview.onDidReceiveMessage(async (msg) => {
@@ -229,12 +235,28 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
       if (msg?.type === 'openFile') {
         await openFileAtLine(msg.path ?? '', msg.line ?? 1, msg.col ?? 1, msg.pkg, msg.pkgPath);
       }
+      if (msg?.type === 'addToChat') {
+        await addTextToIdeChat(String(msg.text ?? ''));
+      }
     });
   }
 
   async reveal() {
     await vscode.commands.executeCommand('workbench.view.extension.flutterDebuggerPlusPanel');
     await vscode.commands.executeCommand(`${ConsoleViewProvider.viewType}.focus`);
+  }
+
+  /** Open the console and highlight/scroll to the given selection text. */
+  async revealAndHighlight(text: string) {
+    const trimmed = text.trim();
+    if (!trimmed) {
+      await this.reveal();
+      return;
+    }
+    this.pendingRevealText = trimmed;
+    await this.reveal();
+    // If the webview is already alive, push immediately (ready/init may not re-fire).
+    this.view?.webview.postMessage({ type: 'revealText', text: trimmed });
   }
 
   private getHtml(): string {
@@ -252,8 +274,8 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
       ? cfgFontFamily.replace(/[<>{}]/g, '')
       : 'var(--vscode-editor-font-family)';
     // Vertical line spacing for the log area (unitless multiplier of the font size).
-    const cfgLineHeight = cfg.get<number>('lineHeight', 1.45);
-    const logsLineHeight = cfgLineHeight && cfgLineHeight > 0 ? cfgLineHeight : 1.45;
+    const cfgLineHeight = cfg.get<number>('lineHeight', 1.8);
+    const logsLineHeight = cfgLineHeight && cfgLineHeight > 0 ? cfgLineHeight : 1.8;
     // Default text color for normal log lines. Empty = follow the theme.
     // Leaves stderr (red), warnings (yellow), ANSI colors and links untouched.
     const cfgFontColor = (cfg.get<string>('fontColor', '') ?? '').trim();
@@ -491,13 +513,7 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
 
   .line.stderr .file-link {
     color: inherit;
-    text-decoration: underline;
-    text-underline-offset: 2px;
-    opacity: .95;
-  }
-  .line.stderr .file-link:hover {
-    color: var(--vscode-textLink-activeForeground);
-    opacity: 1;
+    text-decoration-color: currentColor;
   }
 
   /* ── Search highlight ─────────────────────────────────── */
@@ -512,17 +528,26 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
     outline: 1px solid var(--vscode-contrastBorder, transparent);
   }
 
-  /* ── Clickable file links ─────────────────────────────── */
+  /* Flash when jumping to an Add-to-Chat selection */
+  .line.reveal-flash {
+    outline: 1px solid var(--vscode-focusBorder, rgba(0,120,212,.8));
+    background: var(--vscode-editor-findMatchHighlightBackground, rgba(234,92,0,.18));
+  }
+
+  /* Clickable paths: underline uses the same color as the text
+     (ANSI / category color). Decoration is drawn from this element's
+     color, so ANSI fg is applied on .file-link itself in JS. */
   .file-link {
     text-decoration: underline;
     text-decoration-style: dotted;
+    text-decoration-color: currentColor;
     text-underline-offset: 2px;
     cursor: pointer;
     color: inherit;
   }
   .file-link:hover {
     text-decoration-style: solid;
-    color: var(--vscode-textLink-activeForeground, var(--vscode-textLink-foreground));
+    text-decoration-color: currentColor;
   }
 
   /* ── Context menu (right-click) ───────────────────────── */
@@ -673,6 +698,7 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
 <div id="ctxMenu" class="ctx-menu" hidden>
   <button class="ctx-item" id="ctxCopy" type="button">Copy</button>
   <button class="ctx-item" id="ctxCopyAll" type="button">Copy All</button>
+  <button class="ctx-item" id="ctxAddToChat" type="button">Add to Chat</button>
   <div class="ctx-sep"></div>
   <button class="ctx-item" id="ctxClear" type="button">Clear Log</button>
 </div>
@@ -696,6 +722,7 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
   const ctxMenu        = document.getElementById('ctxMenu');
   const ctxCopy        = document.getElementById('ctxCopy');
   const ctxCopyAll     = document.getElementById('ctxCopyAll');
+  const ctxAddToChat   = document.getElementById('ctxAddToChat');
   const ctxClear       = document.getElementById('ctxClear');
   const optCase  = document.getElementById('optCase');
   const optWord  = document.getElementById('optWord');
@@ -785,10 +812,96 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
     logsEl.classList.toggle('nowrap', !softWrap);
   }
 
-  // ── Simplified color mode: strip ANSI codes for display; the 4 log tiers
-  // (info / warning / error / normal log) are driven purely by category class. ──
-  function stripAnsi(raw) {
-    return raw.replace(/\\x1b\\[[0-9;]*m/g, '');
+  // ── ANSI parser ───────────────────────────────────────────
+  // Renders exact colors from tools (logger PrettyPrinter 256-color,
+  // flutter_pretty_dio_logger, Dart compiler, …) — same as a real terminal.
+  //
+  // IMPORTANT: this JS is embedded inside a TypeScript template literal.
+  // Template evaluation cooks escapes once, then the browser parses again.
+  // Regex escapes here MUST be double-escaped (e.g. write four backslashes before
+  // x1b so the browser source still contains the two-character escape form).
+  // A single hex ESC escape in this template becomes a raw ESC byte in the
+  // script and breaks the entire webview (invalid regex → no logs at all).
+  const ANSI_FG = {
+    30: 'var(--vscode-terminal-ansiBlack)',
+    31: 'var(--vscode-terminal-ansiRed)',
+    32: 'var(--vscode-terminal-ansiGreen)',
+    33: 'var(--vscode-terminal-ansiYellow)',
+    34: 'var(--vscode-terminal-ansiBlue)',
+    35: 'var(--vscode-terminal-ansiMagenta)',
+    36: 'var(--vscode-terminal-ansiCyan)',
+    37: 'var(--vscode-terminal-ansiWhite)',
+    90: 'var(--vscode-terminal-ansiBrightBlack)',
+    91: 'var(--vscode-terminal-ansiBrightRed)',
+    92: 'var(--vscode-terminal-ansiBrightGreen)',
+    93: 'var(--vscode-terminal-ansiBrightYellow)',
+    94: 'var(--vscode-terminal-ansiBrightBlue)',
+    95: 'var(--vscode-terminal-ansiBrightMagenta)',
+    96: 'var(--vscode-terminal-ansiBrightCyan)',
+    97: 'var(--vscode-terminal-ansiBrightWhite)',
+  };
+
+  // xterm-256 palette → CSS. 0-15 map to the terminal theme vars, the rest
+  // follow the standard xterm color-cube / grayscale formulas.
+  const ANSI_16 = [30, 31, 32, 33, 34, 35, 36, 37, 90, 91, 92, 93, 94, 95, 96, 97];
+  function ansi256ToCss(n) {
+    if (n == null || isNaN(n) || n < 0 || n > 255) return null;
+    if (n < 16) return ANSI_FG[ANSI_16[n]];
+    if (n < 232) {
+      const v = [0, 95, 135, 175, 215, 255];
+      const i = n - 16;
+      return 'rgb(' + v[Math.floor(i / 36)] + ',' + v[Math.floor(i / 6) % 6] + ',' + v[i % 6] + ')';
+    }
+    const g = 8 + 10 * (n - 232);
+    return 'rgb(' + g + ',' + g + ',' + g + ')';
+  }
+
+  // Returns array of {text, fg, bold, dim, italic, underline}
+  function parseAnsi(raw) {
+    const segments = [];
+    const re = /\\x1b\\[([0-9;]*)m/g;
+    let st = { fg: null, bold: false, dim: false, italic: false, underline: false };
+    let last = 0;
+    let m;
+    while ((m = re.exec(raw)) !== null) {
+      if (m.index > last) {
+        segments.push({ text: raw.slice(last, m.index), ...st });
+      }
+      const codes = m[1] === '' ? [0] : m[1].split(';').map(Number);
+      for (let ci = 0; ci < codes.length; ci++) {
+        const c = codes[ci];
+        if (c === 0)  { st = { fg: null, bold: false, dim: false, italic: false, underline: false }; }
+        else if (c === 1)  { st = { ...st, bold: true }; }
+        else if (c === 2)  { st = { ...st, dim: true }; }
+        else if (c === 3)  { st = { ...st, italic: true }; }
+        else if (c === 4)  { st = { ...st, underline: true }; }
+        else if (c === 22) { st = { ...st, bold: false, dim: false }; }
+        else if (c === 23) { st = { ...st, italic: false }; }
+        else if (c === 24) { st = { ...st, underline: false }; }
+        else if (c === 39) { st = { ...st, fg: null }; }
+        else if (c === 38 || c === 48) {
+          // Extended color: 38;5;n (256-color) or 38;2;r;g;b (truecolor).
+          // 48 (background) is consumed but ignored.
+          const mode = codes[ci + 1];
+          if (mode === 5) {
+            if (c === 38) {
+              const css = ansi256ToCss(codes[ci + 2]);
+              if (css) st = { ...st, fg: css };
+            }
+            ci += 2;
+          } else if (mode === 2) {
+            if (c === 38) {
+              st = { ...st, fg: 'rgb(' + codes[ci + 2] + ',' + codes[ci + 3] + ',' + codes[ci + 4] + ')' };
+            }
+            ci += 4;
+          }
+        }
+        else if (ANSI_FG[c]) { st = { ...st, fg: ANSI_FG[c] }; }
+      }
+      last = re.lastIndex;
+    }
+    if (last < raw.length) segments.push({ text: raw.slice(last), ...st });
+    return segments;
   }
 
   // ── File-link detection ───────────────────────────────────
@@ -822,7 +935,7 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
     }
 
     // file:///absolute/path.dart:line:col (Flutter widget dumps — spaces after colons allowed)
-    const fileUriRe = /file:\\/\\/([^\\s)]+\.dart)(?::\\s*(\\d+))?(?::\\s*(\\d+))?/g;
+    const fileUriRe = /file:\\/\\/([^\\s)]+\\.dart)(?::\\s*(\\d+))?(?::\\s*(\\d+))?/g;
     while ((m = fileUriRe.exec(plain)) !== null) {
       const fsPath = decodeURIComponent(m[1]);
       push({ start: m.index, end: m.index + m[0].length,
@@ -884,22 +997,29 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
   }
 
   // ── Core renderer ─────────────────────────────────────────
-  // Builds innerHTML from plain text, applying file links and search marks only.
+  // Builds innerHTML from raw text, applying ANSI colors, file links, and search marks.
   // Returns { html, markCount } where markCount = number of <mark> elements added.
-  function renderLineHtml(plain, query) {
+  function renderLineHtml(raw, query) {
+    const segments   = parseAnsi(raw);
+    const plain      = segments.map(s => s.text).join('');
     const fileLinks  = findFileLinks(plain);
     const searchHits = findSearchMatches(plain, query);
-
-    if (!fileLinks.length && !searchHits.length) {
-      return { html: escHtml(plain), markCount: 0 };
-    }
 
     const boundaries = new Set([0, plain.length]);
     for (const r of [...fileLinks, ...searchHits]) {
       boundaries.add(r.start);
       boundaries.add(r.end);
     }
+    let off = 0;
+    for (const seg of segments) { boundaries.add(off); off += seg.text.length; }
     const positions = Array.from(boundaries).sort((a, b) => a - b);
+
+    const ansiAt = new Array(plain.length + 1).fill(null);
+    let cursor = 0;
+    for (const seg of segments) {
+      for (let i = 0; i < seg.text.length; i++) ansiAt[cursor + i] = seg;
+      cursor += seg.text.length;
+    }
 
     let html = '';
     let markCount = 0;
@@ -910,17 +1030,32 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
       if (start === end) continue;
 
       const chunk    = plain.slice(start, end);
+      const ansiSeg  = ansiAt[start];
       const inLink   = fileLinks.find(l  => l.start  <= start && end <= l.end);
       const inSearch = searchHits.find(h => h.start <= start && end <= h.end);
 
-      let inner = escHtml(chunk);
+      let ansiStyle = '';
+      if (ansiSeg) {
+        // Color goes on .file-link itself (below) so underline decoration
+        // matches the text. Only put non-color styles on an inner span.
+        if (ansiSeg.fg && !inLink) ansiStyle += 'color:' + ansiSeg.fg + ';';
+        if (ansiSeg.bold)      ansiStyle += 'font-weight:bold;';
+        if (ansiSeg.dim)       ansiStyle += 'opacity:.5;';
+        if (ansiSeg.italic)    ansiStyle += 'font-style:italic;';
+        if (ansiSeg.underline && !inLink) ansiStyle += 'text-decoration:underline;';
+      }
+
+      const escaped = escHtml(chunk);
+      let inner = ansiStyle ? '<span style="' + ansiStyle + '">' + escaped + '</span>' : escaped;
 
       if (inSearch) {
         inner = '<mark class="match">' + inner + '</mark>';
         markCount++;
       }
       if (inLink) {
-        inner = '<span class="file-link"' +
+        let linkStyle = '';
+        if (ansiSeg && ansiSeg.fg) linkStyle = ' style="color:' + ansiSeg.fg + '"';
+        inner = '<span class="file-link"' + linkStyle +
           ' data-path="' + escAttr(inLink.path) + '"' +
           (inLink.pkg     ? ' data-pkg="'      + escAttr(inLink.pkg)     + '"' : '') +
           (inLink.pkgPath ? ' data-pkg-path="' + escAttr(inLink.pkgPath) + '"' : '') +
@@ -963,8 +1098,7 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
   }
 
   function renderItemHtml(item, query) {
-    const plain = stripAnsi(normalizeDisplayText(item.output));
-    return renderLineHtml(plain, query).html;
+    return renderLineHtml(normalizeDisplayText(item.output), query).html;
   }
 
   function createLineEl(item, query) {
@@ -1104,7 +1238,9 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
 
   function showCtxMenu(x, y) {
     const sel = window.getSelection()?.toString() ?? '';
-    ctxCopy.disabled = !sel.trim();
+    const hasSel = !!sel.trim();
+    ctxCopy.disabled = !hasSel;
+    ctxAddToChat.disabled = !hasSel;
     ctxMenu.hidden = false;
     ctxMenu.style.left = x + 'px';
     ctxMenu.style.top = y + 'px';
@@ -1117,6 +1253,13 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
         ctxMenu.style.top = Math.max(0, y - rect.height) + 'px';
       }
     });
+  }
+
+  function addSelectionToChat() {
+    const sel = window.getSelection()?.toString() ?? '';
+    if (!sel.trim()) return false;
+    vscode.postMessage({ type: 'addToChat', text: sel });
+    return true;
   }
 
   clearBtn.addEventListener('click', clearLogs);
@@ -1152,6 +1295,10 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
     await copyTextToClipboard(text);
     hideCtxMenu();
   });
+  ctxAddToChat.addEventListener('click', () => {
+    addSelectionToChat();
+    hideCtxMenu();
+  });
 
   logsWrap.addEventListener('contextmenu', (e) => {
     e.preventDefault();
@@ -1161,6 +1308,13 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
   document.addEventListener('scroll', hideCtxMenu, true);
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') hideCtxMenu();
+    // Ctrl/Cmd+L — same idea as Terminal: send selection into IDE chat
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'l' || e.key === 'L')) {
+      if (addSelectionToChat()) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }
   });
 
   stickBtn.addEventListener('click', () => {
@@ -1315,7 +1469,35 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
       updateStats();
       return;
     }
+    if (msg.type === 'revealText') {
+      revealTextInLogs(String(msg.text ?? ''));
+      return;
+    }
   });
+
+  function revealTextInLogs(text) {
+    const needle = String(text || '').trim();
+    if (!needle) return;
+    // Silent locate — do NOT fill the filter/search box.
+    const firstLine = needle.split(/\\r?\\n/).map(s => s.trim()).find(Boolean) || needle;
+
+    // If a category filter is hiding lines, show all so the target is reachable.
+    if (categoryEl.value !== 'all') {
+      categoryEl.value = 'all';
+      resizeSelect();
+      for (const el of logsEl.children) el.style.display = '';
+    }
+
+    let target = null;
+    for (const el of logsEl.children) {
+      const t = el.textContent || '';
+      if (t.includes(firstLine) || t.includes(needle)) { target = el; break; }
+    }
+    if (!target) return;
+    target.classList.add('reveal-flash');
+    target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    setTimeout(() => target.classList.remove('reveal-flash'), 1600);
+  }
 
   vscode.postMessage({ type: 'ready' });
 })();
@@ -1354,9 +1536,12 @@ function stripAnsi(s: string): string {
  * No custom "does this look like an error" text-pattern matching.
  */
 function classifyCategory(output: string, base: string): { category: string; ansiSource: boolean } {
-  if (base === 'stderr') return { category: 'stderr', ansiSource: false };
+  if (base === 'stderr') return { category: 'stderr', ansiSource: /\x1b\[/.test(output) };
   const ansi = classifyByAnsi(output);
   if (ansi) return { category: ansi, ansiSource: true };
+  // logger / PrettyPrinter may use 256-color codes we don't map to a tier —
+  // still mark as ansiSource so category CSS doesn't override inline ANSI colors.
+  if (/\x1b\[/.test(output)) return { category: base, ansiSource: true };
   return { category: base, ansiSource: false };
 }
 
@@ -1641,6 +1826,63 @@ async function stopFlutterDebug() {
   }
 }
 
+async function focusIdeChat(available?: Set<string>): Promise<boolean> {
+  const cmds = available ?? new Set(await vscode.commands.getCommands(true));
+  for (const id of [
+    'aichat.newchataction',
+    'composer.focusComposer',
+    'workbench.action.chat.open',
+  ]) {
+    if (!cmds.has(id)) continue;
+    try {
+      await vscode.commands.executeCommand(id);
+      return true;
+    } catch {
+      /* try next */
+    }
+  }
+  return false;
+}
+
+/**
+ * Send selected console text into the IDE chat (Cursor/VS Code), similar to
+ * Ctrl/Cmd+L on the integrated Terminal.
+ *
+ * Prefills chat with the selection text directly — no temp file / no editor tab.
+ */
+async function addTextToIdeChat(text: string): Promise<void> {
+  const trimmed = text.trim();
+  if (!trimmed) {
+    await focusIdeChat();
+    return;
+  }
+
+  const available = new Set(await vscode.commands.getCommands(true));
+
+  // Prefer opening chat with the selection already in the input.
+  if (available.has('workbench.action.chat.open')) {
+    try {
+      await vscode.commands.executeCommand('workbench.action.chat.open', { query: trimmed });
+      return;
+    } catch {
+      /* fall through */
+    }
+  }
+
+  const focused = await focusIdeChat(available);
+  try {
+    await vscode.env.clipboard.writeText(trimmed);
+    if (focused) {
+      vscode.window.setStatusBarMessage(
+        'Flutter Debugger Plus: selection copied — paste into Chat (⌘/Ctrl+V)',
+        4000
+      );
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
 export function activate(context: vscode.ExtensionContext) {
   const store    = new FlutterConsoleStore();
   const provider = new ConsoleViewProvider(context, store);
@@ -1656,7 +1898,15 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('flutterDebuggerPlus.clear',            () => store.clear()),
     vscode.commands.registerCommand('flutterDebuggerPlus.selectLaunchConfig', () => selectLaunchConfig(context)),
     vscode.commands.registerCommand('flutterDebuggerPlus.debug',            () => startFlutterDebug(context)),
-    vscode.commands.registerCommand('flutterDebuggerPlus.stopDebug',        () => stopFlutterDebug())
+    vscode.commands.registerCommand('flutterDebuggerPlus.stopDebug',        () => stopFlutterDebug()),
+    vscode.commands.registerCommand('flutterDebuggerPlus.addSelectionToChat', async () => {
+      // Command palette fallback — asks for text if invoked without webview selection.
+      const text = await vscode.window.showInputBox({
+        prompt: 'Text to add to Chat (or select text in Flutter Console+ and press Ctrl/Cmd+L)',
+        placeHolder: 'Paste log selection…',
+      });
+      if (text != null) await addTextToIdeChat(text);
+    })
   );
 
   context.subscriptions.push(vscode.debug.onDidStartDebugSession(async (session) => {

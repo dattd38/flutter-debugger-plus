@@ -2,7 +2,7 @@
   "name": "flutter-debugger-plus",
   "displayName": "Flutter Debugger Plus",
   "description": "Searchable Flutter/Dart debug console with ANSI colors, file-link navigation and regex search — sits next to Terminal, Debug Console & Output.",
-  "version": "0.0.9",
+  "version": "0.0.10",
   "publisher": "dattd-01",
   "license": "MIT",
   "repository": {
@@ -52,6 +52,11 @@
         "command": "flutterDebuggerPlus.stopDebug",
         "title": "Stop Debugging",
         "icon": "$(debug-stop)",
+        "category": "Flutter Debugger Plus"
+      },
+      {
+        "command": "flutterDebuggerPlus.addSelectionToChat",
+        "title": "Add Selection to Chat",
         "category": "Flutter Debugger Plus"
       }
     ],
@@ -154,9 +159,9 @@
         },
         "flutterDebuggerPlus.lineHeight": {
           "type": "number",
-          "default": 1.45,
+          "default": 1.8,
           "minimum": 0,
-          "description": "Vertical line spacing for the log output area, as a multiplier of the font size (e.g. 1 = tight, 1.45 = roomy)."
+          "description": "Vertical line spacing for the log output area, as a multiplier of the font size (e.g. 1 = tight, 1.8 = roomy)."
         },
         "flutterDebuggerPlus.fontColor": {
           "type": "string",
@@ -170,7 +175,8 @@
     "vscode:prepublish": "npm run compile",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
-    "package": "vsce package"
+    "package": "vsce package",
+    "smoke": "npm run compile && node ./scripts/smoke-webview.js"
   },
   "devDependencies": {
     "@types/node": "^20.11.30",

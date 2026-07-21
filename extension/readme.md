@@ -29,7 +29,8 @@ Detects file references in log output and makes them clickable.
 - **Hover tooltips** on toolbar buttons (Android Studio style — auto-hide after a configurable duration)
 - **Soft wrap** toggle — wrap long lines or scroll horizontally
 - **Scroll to the end** (auto-follow toggle — releases when you scroll up)
-- **Clear logs** · right-click log area for **Copy** / **Copy All** / **Clear Log**
+- **Clear logs** · right-click log area for **Copy** / **Copy All** / **Add to Chat** / **Clear Log**
+- **Add to Chat** — select log text and press `Ctrl+L` / `Cmd+L` (same idea as Terminal) to prefill the IDE chat with that text (no temp file tab)
 
 ### 🔤 Configurable Log Typography
 
@@ -39,7 +40,7 @@ Customize how log text looks without changing your editor theme:
 | ------- | ------- | -------- |
 | `fontSize` | `0` | px; `0` follows `editor.fontSize` |
 | `fontFamily` | `""` | empty follows `editor.fontFamily` |
-| `lineHeight` | `1.45` | unitless multiplier of the font size |
+| `lineHeight` | `1.8` | unitless multiplier of the font size |
 | `fontColor` | `""` | CSS color for normal lines only; empty follows the theme (stderr / warn / ANSI / links unchanged) |
 
 Changes apply live — no reload required.
@@ -89,7 +90,7 @@ File paths in log lines (`package:…`, `lib/…`, `file:///…`) stay clickable
   "flutterDebuggerPlus.tooltipDuration": 3,
   "flutterDebuggerPlus.fontSize": 0,
   "flutterDebuggerPlus.fontFamily": "",
-  "flutterDebuggerPlus.lineHeight": 1.45,
+  "flutterDebuggerPlus.lineHeight": 1.8,
   "flutterDebuggerPlus.fontColor": ""
 }
 ```
@@ -104,7 +105,7 @@ File paths in log lines (`package:…`, `lib/…`, `file:///…`) stay clickable
 | `tooltipDuration`          | `3`     | Toolbar tooltip visibility in seconds; `0` = until pointer leaves         |
 | `fontSize`                 | `0`     | Log font size in px; `0` follows `editor.fontSize`                        |
 | `fontFamily`               | `""`    | Log font family; empty follows `editor.fontFamily`                        |
-| `lineHeight`               | `1.45`  | Log line spacing multiplier                                              |
+| `lineHeight`               | `1.8`   | Log line spacing multiplier                                              |
 | `fontColor`                | `""`    | Default color for normal log lines; empty follows the theme               |
 
 ## Project Details
