@@ -3,13 +3,9 @@ import * as path from 'path';
 
 type LogItem = {
   session: string;
-  category: string;
+  category: string; // 'stderr' (error) | 'warn' (warning) | 'stdout'/'console' (info) | else (normal log)
   output: string;
-  ansiSource?: boolean; // true = classified via ANSI color → let parseAnsi drive the color
-  loggerBlock?: boolean; // logger PrettyPrinter box line — strip flutter: prefix, compact style
-  loggerFrame?: boolean; // box border / separator line (┌ ─ │ └)
-  prettyDioBlock?: boolean; // flutter_pretty_dio_logger — strip [log] prefix, cyan styling
-  prettyDioFrame?: boolean; // BEGIN/END separator line (==== onRequest ====)
+  ansiSource?: boolean;
 };
 
 class FlutterConsoleStore {
@@ -292,6 +288,24 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
     font-size: 12px;
   }
   #search:focus { outline: none; }
+  .filter-clear {
+    flex-shrink: 0;
+    background: transparent;
+    border: none;
+    padding: 2px;
+    margin: 0;
+    opacity: .55;
+    cursor: pointer;
+    color: var(--vscode-input-foreground);
+    border-radius: 3px;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    line-height: 0;
+  }
+  .filter-clear.visible { display: inline-flex; }
+  .filter-clear:hover { opacity: 1; background: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,.15)); }
+  .filter-clear svg { display: block; }
 
   input, select, button {
     background: var(--vscode-input-background);
@@ -435,24 +449,11 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
   #logs.nowrap { width: max-content; min-width: 100%; }
   #logs.nowrap .line { white-space: pre; word-break: normal; }
 
-  /* ── Log category colors — all use VS Code theme tokens ── */
-  .stdout  { color: var(--vscode-debugConsole-infoForeground); }
-  .console { color: var(--vscode-debugConsole-infoForeground); }
+  /* ── Log category colors — simplified to 4 tiers (info / warning / error / log) ── */
+  .stdout, .console { color: var(--vscode-debugConsole-infoForeground); }
   .stderr  { color: var(--vscode-debugConsole-errorForeground); }
   .warn    { color: var(--vscode-debugConsole-warningForeground); }
-  .telemetry { color: var(--vscode-debugConsole-sourceForeground); opacity: .75; }
-  .important { color: var(--vscode-debugConsole-infoForeground); font-weight: bold; }
-  .line.network:not(.pretty-dio-block) {
-    color: var(--vscode-terminal-ansiBrightCyan, var(--vscode-terminal-ansiCyan));
-  }
 
-  /* Error / warning — always use debug console theme colors */
-  .line.stderr,
-  .line.pretty-dio-block.stderr,
-  .line.stderr.ansi-source,
-  .line.logger-block.stderr {
-    color: var(--vscode-debugConsole-errorForeground);
-  }
   .line.stderr .file-link {
     color: inherit;
     text-decoration: underline;
@@ -462,115 +463,6 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
   .line.stderr .file-link:hover {
     color: var(--vscode-textLink-activeForeground);
     opacity: 1;
-  }
-  .line.warn,
-  .line.pretty-dio-block.warn,
-  .line.warn.ansi-source,
-  .line.logger-block.warn {
-    color: var(--vscode-debugConsole-warningForeground);
-  }
-
-  /* flutter_pretty_dio_logger — syntax colors (network / API logs only) */
-  .line.pretty-dio-block {
-    line-height: 1.35;
-    color: var(--vscode-editor-foreground, var(--vscode-debugConsole-infoForeground));
-  }
-  .line.pretty-dio-block.pretty-dio-frame {
-    opacity: .72;
-    font-size: .92em;
-    letter-spacing: -.02em;
-  }
-  .line.pretty-dio-block.pretty-dio-frame.dio-phase-req {
-    color: var(--vscode-terminal-ansiBlue, var(--vscode-debugConsole-infoForeground));
-  }
-  .line.pretty-dio-block.pretty-dio-frame.dio-phase-res {
-    color: var(--vscode-terminal-ansiGreen, var(--vscode-debugConsole-infoForeground));
-  }
-  .line.pretty-dio-block.pretty-dio-frame.dio-phase-err {
-    color: var(--vscode-debugConsole-errorForeground);
-  }
-  .line.pretty-dio-block .dio-kind-req {
-    color: var(--vscode-terminal-ansiBlue, var(--vscode-debugConsole-infoForeground));
-    font-weight: 600;
-  }
-  .line.pretty-dio-block .dio-kind-res {
-    color: var(--vscode-terminal-ansiGreen, var(--vscode-debugConsole-infoForeground));
-    font-weight: 600;
-  }
-  .line.pretty-dio-block .dio-kind-err {
-    color: var(--vscode-debugConsole-errorForeground);
-    font-weight: 600;
-  }
-  .line.pretty-dio-block .dio-method {
-    color: var(--vscode-terminal-ansiBrightGreen, var(--vscode-terminal-ansiGreen));
-    font-weight: 600;
-  }
-  .line.pretty-dio-block .dio-status {
-    color: var(--vscode-terminal-ansiBrightYellow, var(--vscode-terminal-ansiYellow));
-    font-weight: 600;
-  }
-  .line.pretty-dio-block .dio-uri {
-    color: var(--vscode-terminal-ansiCyan, var(--vscode-terminal-ansiBrightCyan));
-    cursor: default;
-  }
-  .line.pretty-dio-block .dio-section {
-    color: var(--vscode-terminal-ansiMagenta, var(--vscode-terminal-ansiBrightMagenta));
-    font-weight: 600;
-    font-style: normal;
-    opacity: 1;
-  }
-  .line.pretty-dio-block .dio-hdr-key {
-    color: var(--vscode-terminal-ansiCyan, var(--vscode-terminal-ansiBrightCyan));
-  }
-  .line.pretty-dio-block .dio-json-key {
-    color: var(--vscode-symbolIcon-propertyForeground, var(--vscode-terminal-ansiBlue));
-  }
-  .line.pretty-dio-block .dio-json-str {
-    color: var(--vscode-terminal-ansiYellow, var(--vscode-terminal-ansiBrightYellow));
-  }
-  .line.pretty-dio-block .dio-json-num {
-    color: var(--vscode-terminal-ansiBrightMagenta, var(--vscode-terminal-ansiMagenta));
-  }
-  .line.pretty-dio-block .dio-json-bool {
-    color: var(--vscode-terminal-ansiBrightBlue, var(--vscode-terminal-ansiBlue));
-  }
-  .line.pretty-dio-block .dio-json-punct {
-    color: var(--vscode-debugConsole-sourceForeground);
-    opacity: .75;
-  }
-  .line.pretty-dio-block .dio-null {
-    color: var(--vscode-debugConsole-sourceForeground);
-    font-style: italic;
-    opacity: .85;
-  }
-  .line.pretty-dio-block .dio-curl-cmd {
-    color: var(--vscode-terminal-ansiBrightMagenta, var(--vscode-terminal-ansiMagenta));
-    font-weight: 600;
-  }
-  .line.pretty-dio-block .dio-curl-flag {
-    color: var(--vscode-terminal-ansiBrightYellow, var(--vscode-terminal-ansiYellow));
-  }
-  .line.pretty-dio-block .dio-timing {
-    color: var(--vscode-terminal-ansiBrightBlue, var(--vscode-terminal-ansiBlue));
-  }
-  .line.pretty-dio-block .dio-label {
-    color: var(--vscode-debugConsole-sourceForeground);
-    opacity: .9;
-  }
-  /* Lines detected via ANSI: let parseAnsi() drive the color, don't override */
-  .ansi-source { color: inherit; }
-
-  /* logger PrettyPrinter box — compact, Android Studio style */
-  .line.logger-block { line-height: 1.35; }
-  .line.logger-block.logger-frame { opacity: .82; }
-  .line.logger-block .file-link {
-    color: var(--vscode-textLink-foreground);
-    text-decoration: underline;
-    text-decoration-style: solid;
-    text-underline-offset: 2px;
-  }
-  .line.logger-block .file-link:hover {
-    color: var(--vscode-textLink-activeForeground);
   }
 
   /* ── Search highlight ─────────────────────────────────── */
@@ -645,6 +537,15 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
       </svg>
       <input id="search" type="text" spellcheck="false"
         placeholder="Filter (e.g. text, !exclude) or ↑↓ for history" />
+      <button id="clearFilter" class="filter-clear has-tip" type="button" aria-label="Clear filter" title="Clear filter">
+        <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+          <path d="M8 8.707l3.146 3.147.708-.708L8.707 8l3.147-3.146-.708-.708L8 7.293 4.854 4.146l-.708.708L7.293 8l-3.147 3.146.708.708L8 8.707z"/>
+        </svg>
+        <span class="tip-popup" role="tooltip">
+          <span class="tip-head"><span>Clear Filter</span><span class="tip-keys">ESC</span></span>
+          <span class="tip-body">Clear the filter text and show all log lines again.</span>
+        </span>
+      </button>
     </div>
     <div class="search-options">
       <button class="opt-btn has-tip" id="optCase" type="button">
@@ -694,11 +595,10 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
         <option value="warn">warn</option>
         <option value="telemetry">telemetry</option>
         <option value="important">important</option>
-        <option value="network">API / [log]</option>
       </select>
       <span class="tip-popup" role="tooltip">
         <span class="tip-head"><span>Category Filter</span></span>
-        <span class="tip-body">Show only logs of the selected type — stdout, stderr, warn, API / [log] (flutter_pretty_dio_logger), etc.</span>
+        <span class="tip-body">Show only logs of the selected type — same categories as VS Code's Debug Console (stdout, stderr, console, warn, telemetry, important).</span>
       </span>
     </span>
     <button id="wrap" class="btn-icon has-tip" type="button">
@@ -749,6 +649,7 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
   const logsWrap   = document.getElementById('logsWrap');
   const logsEl     = document.getElementById('logs');
   const searchEl   = document.getElementById('search');
+  const clearFilterBtn = document.getElementById('clearFilter');
   const categoryEl = document.getElementById('category');
   const matchStats = document.getElementById('matchStats');
   const clearBtn   = document.getElementById('clear');
@@ -762,6 +663,18 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
   const optCase  = document.getElementById('optCase');
   const optWord  = document.getElementById('optWord');
   const optRegex = document.getElementById('optRegex');
+
+  function syncClearFilterBtn() {
+    clearFilterBtn.classList.toggle('visible', searchEl.value.length > 0);
+  }
+
+  function clearFilter() {
+    searchEl.value = '';
+    filterHistoryIdx = -1;
+    syncClearFilterBtn();
+    applyFilterAndHighlight();
+    searchEl.focus();
+  }
 
   let tooltipDurationMs = ${tooltipDurationMs};
 
@@ -801,6 +714,7 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
 
   function focusFilter(prefill) {
     if (prefill != null) searchEl.value = prefill;
+    syncClearFilterBtn();
     searchEl.focus();
     searchEl.select();
     scheduleHighlight();
@@ -834,90 +748,8 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
     logsEl.classList.toggle('nowrap', !softWrap);
   }
 
-  // ── ANSI parser ───────────────────────────────────────────
-  // Maps SGR code → VSCode terminal CSS variable
-  const ANSI_FG = {
-    30: 'var(--vscode-terminal-ansiBlack)',
-    31: 'var(--vscode-terminal-ansiRed)',
-    32: 'var(--vscode-terminal-ansiGreen)',
-    33: 'var(--vscode-terminal-ansiYellow)',
-    34: 'var(--vscode-terminal-ansiBlue)',
-    35: 'var(--vscode-terminal-ansiMagenta)',
-    36: 'var(--vscode-terminal-ansiCyan)',
-    37: 'var(--vscode-terminal-ansiWhite)',
-    90: 'var(--vscode-terminal-ansiBrightBlack)',
-    91: 'var(--vscode-terminal-ansiBrightRed)',
-    92: 'var(--vscode-terminal-ansiBrightGreen)',
-    93: 'var(--vscode-terminal-ansiBrightYellow)',
-    94: 'var(--vscode-terminal-ansiBrightBlue)',
-    95: 'var(--vscode-terminal-ansiBrightMagenta)',
-    96: 'var(--vscode-terminal-ansiBrightCyan)',
-    97: 'var(--vscode-terminal-ansiBrightWhite)',
-  };
-
-  // xterm-256 palette → CSS. 0-15 map to the terminal theme vars, the rest
-  // follow the standard xterm color-cube / grayscale formulas.
-  const ANSI_16 = [30, 31, 32, 33, 34, 35, 36, 37, 90, 91, 92, 93, 94, 95, 96, 97];
-  function ansi256ToCss(n) {
-    if (n == null || isNaN(n) || n < 0 || n > 255) return null;
-    if (n < 16) return ANSI_FG[ANSI_16[n]];
-    if (n < 232) {
-      const v = [0, 95, 135, 175, 215, 255];
-      const i = n - 16;
-      return 'rgb(' + v[Math.floor(i / 36)] + ',' + v[Math.floor(i / 6) % 6] + ',' + v[i % 6] + ')';
-    }
-    const g = 8 + 10 * (n - 232);
-    return 'rgb(' + g + ',' + g + ',' + g + ')';
-  }
-
-  // Returns array of {text, fg, bold, dim, italic, underline}
-  function parseAnsi(raw) {
-    const segments = [];
-    const re = /\\x1b\\[([0-9;]*)m/g;
-    let st = { fg: null, bold: false, dim: false, italic: false, underline: false };
-    let last = 0;
-    let m;
-    while ((m = re.exec(raw)) !== null) {
-      if (m.index > last) {
-        segments.push({ text: raw.slice(last, m.index), ...st });
-      }
-      const codes = m[1] === '' ? [0] : m[1].split(';').map(Number);
-      for (let ci = 0; ci < codes.length; ci++) {
-        const c = codes[ci];
-        if (c === 0)  { st = { fg: null, bold: false, dim: false, italic: false, underline: false }; }
-        else if (c === 1)  { st = { ...st, bold: true }; }
-        else if (c === 2)  { st = { ...st, dim: true }; }
-        else if (c === 3)  { st = { ...st, italic: true }; }
-        else if (c === 4)  { st = { ...st, underline: true }; }
-        else if (c === 22) { st = { ...st, bold: false, dim: false }; }
-        else if (c === 23) { st = { ...st, italic: false }; }
-        else if (c === 24) { st = { ...st, underline: false }; }
-        else if (c === 39) { st = { ...st, fg: null }; }
-        else if (c === 38 || c === 48) {
-          // Extended color: 38;5;n (256-color) or 38;2;r;g;b (truecolor).
-          // 48 (background) is consumed but ignored.
-          const mode = codes[ci + 1];
-          if (mode === 5) {
-            if (c === 38) {
-              const css = ansi256ToCss(codes[ci + 2]);
-              if (css) st = { ...st, fg: css };
-            }
-            ci += 2;
-          } else if (mode === 2) {
-            if (c === 38) {
-              st = { ...st, fg: 'rgb(' + codes[ci + 2] + ',' + codes[ci + 3] + ',' + codes[ci + 4] + ')' };
-            }
-            ci += 4;
-          }
-        }
-        else if (ANSI_FG[c]) { st = { ...st, fg: ANSI_FG[c] }; }
-      }
-      last = re.lastIndex;
-    }
-    if (last < raw.length) segments.push({ text: raw.slice(last), ...st });
-    return segments;
-  }
-
+  // ── Simplified color mode: strip ANSI codes for display; the 4 log tiers
+  // (info / warning / error / normal log) are driven purely by category class. ──
   function stripAnsi(raw) {
     return raw.replace(/\\x1b\\[[0-9;]*m/g, '');
   }
@@ -1015,32 +847,22 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
   }
 
   // ── Core renderer ─────────────────────────────────────────
-  // Builds innerHTML from raw text, applying ANSI, file links, and search marks.
+  // Builds innerHTML from plain text, applying file links and search marks only.
   // Returns { html, markCount } where markCount = number of <mark> elements added.
-  function renderLineHtml(raw, query) {
-    const segments   = parseAnsi(raw);
-    const plain      = segments.map(s => s.text).join('');
+  function renderLineHtml(plain, query) {
     const fileLinks  = findFileLinks(plain);
     const searchHits = findSearchMatches(plain, query);
 
-    // Collect all boundary positions to split on
+    if (!fileLinks.length && !searchHits.length) {
+      return { html: escHtml(plain), markCount: 0 };
+    }
+
     const boundaries = new Set([0, plain.length]);
     for (const r of [...fileLinks, ...searchHits]) {
       boundaries.add(r.start);
       boundaries.add(r.end);
     }
-    // Also split at ANSI segment boundaries
-    let off = 0;
-    for (const seg of segments) { boundaries.add(off); off += seg.text.length; }
     const positions = Array.from(boundaries).sort((a, b) => a - b);
-
-    // Build per-position ANSI style lookup
-    const ansiAt = new Array(plain.length + 1).fill(null);
-    let cursor = 0;
-    for (const seg of segments) {
-      for (let i = 0; i < seg.text.length; i++) ansiAt[cursor + i] = seg;
-      cursor += seg.text.length;
-    }
 
     let html = '';
     let markCount = 0;
@@ -1051,24 +873,10 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
       if (start === end) continue;
 
       const chunk    = plain.slice(start, end);
-      const ansiSeg  = ansiAt[start];
       const inLink   = fileLinks.find(l  => l.start  <= start && end <= l.end);
       const inSearch = searchHits.find(h => h.start <= start && end <= h.end);
 
-      // Build CSS for ANSI
-      let ansiStyle = '';
-      if (ansiSeg) {
-        if (ansiSeg.fg)        ansiStyle += 'color:' + ansiSeg.fg + ';';
-        if (ansiSeg.bold)      ansiStyle += 'font-weight:bold;';
-        if (ansiSeg.dim)       ansiStyle += 'opacity:.5;';
-        if (ansiSeg.italic)    ansiStyle += 'font-style:italic;';
-        if (ansiSeg.underline) ansiStyle += 'text-decoration:underline;';
-      }
-
-      const escaped = escHtml(chunk);
-
-      // Outer tag: file-link > mark > span(ansi) — innermost wins visually for color
-      let inner = ansiStyle ? '<span style="' + ansiStyle + '">' + escaped + '</span>' : escaped;
+      let inner = escHtml(chunk);
 
       if (inSearch) {
         inner = '<mark class="match">' + inner + '</mark>';
@@ -1095,91 +903,8 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
   }
 
   // Strip redundant flutter: / [log] prefix for compact display
-  function normalizeDisplayText(raw, item) {
-    if (!item?.loggerBlock && !item?.prettyDioBlock) return raw;
+  function normalizeDisplayText(raw) {
     return raw.replace(/^flutter:\\s?/, '').replace(/^\\[log\\]\\s?/, '');
-  }
-
-  function dioPhaseClass(plain) {
-    if (/onError/i.test(plain)) return 'dio-phase-err';
-    if (/onResponse/i.test(plain)) return 'dio-phase-res';
-    if (/onRequest/i.test(plain)) return 'dio-phase-req';
-    return '';
-  }
-
-  function decoratePrettyDioHtml(html, plain) {
-    let out = html;
-
-    // BEGIN/END frame rulers
-    out = out.replace(/(=+\\s*onRequest\\s*=+\\s*(?:BEGIN|END)\\s*=+)/gi,
-      '<span class="dio-frame dio-phase-req">$1</span>');
-    out = out.replace(/(=+\\s*onResponse\\s*=+\\s*(?:BEGIN|END)\\s*=+)/gi,
-      '<span class="dio-frame dio-phase-res">$1</span>');
-    out = out.replace(/(=+\\s*onError\\s*=+\\s*(?:BEGIN|END)\\s*=+)/gi,
-      '<span class="dio-frame dio-phase-err">$1</span>');
-
-    // Request / Response / DioError header lines
-    out = out.replace(/\\b(Request)\\s*([║|])\\s*(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\\b/gi,
-      '<span class="dio-kind-req">$1</span> $2 <span class="dio-method">$3</span>');
-    out = out.replace(/\\b(Response)\\s*([║|])\\s*(\\d{3})?/gi, (m, kind, sep, code) =>
-      '<span class="dio-kind-res">' + kind + '</span> ' + sep +
-      (code ? ' <span class="dio-status">' + code + '</span>' : ''));
-    out = out.replace(/\\b(DioError)\\s*([║|])/gi,
-      '<span class="dio-kind-err">$1</span> $2');
-
-    // Uri line
-    out = out.replace(/(Uri\\s*([║|])\\s*)(https?:\\/\\/[^\\s<&]+)/g,
-      '<span class="dio-label">Uri</span> $2 <span class="dio-uri">$3</span>');
-
-    // Section markers
-    out = out.replace(/(\\[---(?:requestHeader|requestBody|responseHeader|responseBody|queryParameters|cURL|FormData)---\\])/gi,
-      '<span class="dio-section">$1</span>');
-
-    // Processing time (before generic header-key pass)
-    out = out.replace(/(Processing Time:\\s*)([\\d.]+\\s*m?s)/i,
-      '$1<span class="dio-timing">$2</span>');
-
-    // JSON keys / string values / numbers / booleans / null
-    out = out.replace(/&quot;([^&]+)&quot;\\s*:/g,
-      '<span class="dio-json-key">&quot;$1&quot;</span>:');
-    out = out.replace(/:\\s*&quot;([^&]*)&quot;/g,
-      ': <span class="dio-json-str">&quot;$1&quot;</span>');
-    out = out.replace(/(?<=^|[\\s,{\\[])(&quot;([^&]+)&quot;)(?=[\\s,}\\]])/g,
-      '<span class="dio-json-str">$1</span>');
-    out = out.replace(/:\\s*(-?\\d+(?:\\.\\d+)?)(?=[\\s,}\\]<]|$)/g,
-      ': <span class="dio-json-num">$1</span>');
-    out = out.replace(/(?<=^|[\\s,{\\[])(-?\\d+(?:\\.\\d+)?)(?=[\\s,}\\]]|$)/g,
-      '<span class="dio-json-num">$1</span>');
-    out = out.replace(/:\\s*(true|false)\\b/g,
-      ': <span class="dio-json-bool">$1</span>');
-    out = out.replace(/:\\s*(null)\\b/g,
-      ': <span class="dio-null">$1</span>');
-    out = out.replace(/([{[\\]}])/g, '<span class="dio-json-punct">$1</span>');
-
-    // cURL command
-    out = out.replace(/\\bcurl\\b/g, '<span class="dio-curl-cmd">curl</span>');
-    out = out.replace(/\\s(-H|-X|-d|--data(?:-raw|-binary|-urlencode)?|--compressed)\\b/g,
-      ' <span class="dio-curl-flag">$1</span>');
-
-    // HTTP header keys at line start (Content-Type: …)
-    out = out.replace(/^(\\s*[-–]?\\s*)([A-Za-z][\\w-]*)(:\\s*)/g,
-      '$1<span class="dio-hdr-key">$2</span>$3');
-
-    // Standalone http(s) URLs (cURL, error messages) — styled only, not clickable
-    out = out.replace(/https?:\\/\\/[^\\s<&]+/g, (match, offset, str) => {
-      const ctx = str.slice(Math.max(0, offset - 24), offset + match.length + 8);
-      if (/dio-uri/.test(ctx)) return match;
-      return '<span class="dio-uri">' + match + '</span>';
-    });
-
-    return out;
-  }
-
-  function isLoggerFrameLine(plain) {
-    const t = plain.trim();
-    if (/^[┌└├│]/.test(t)) return true;
-    if (/^[─\\-]{4,}$/.test(t)) return true;
-    return false;
   }
 
   // ── DOM helpers ───────────────────────────────────────────
@@ -1200,63 +925,14 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
     }
   }
 
-  function isForcedCategoryColor(item) {
-    return item.category === 'stderr' || item.category === 'warn';
-  }
-
-  function isDioStyledLine(item) {
-    return item.prettyDioBlock || item.category === 'network';
-  }
-
   function renderItemHtml(item, query) {
-    const displayRaw = normalizeDisplayText(item.output, item);
-    const plain = stripAnsi(displayRaw);
-    const forced = isForcedCategoryColor(item);
-    const dioStyled = isDioStyledLine(item);
-
-    if (forced && !query) {
-      if (dioStyled) {
-        return decoratePrettyDioHtml(escHtml(plain), plain);
-      }
-      return findFileLinks(plain).length
-        ? renderLineHtml(plain, null).html
-        : escHtml(plain);
-    }
-    if (dioStyled && !query) {
-      return decoratePrettyDioHtml(escHtml(plain), plain);
-    }
-    if (query) {
-      let html = renderLineHtml(displayRaw, query).html;
-      if (dioStyled && !forced) html = decoratePrettyDioHtml(html, plain);
-      return html;
-    }
-    const segs = parseAnsi(displayRaw);
-    if (segs.length === 1 && !segs[0].fg && !segs[0].bold && !segs[0].dim && !segs[0].italic && !segs[0].underline) {
-      const links = findFileLinks(segs[0].text);
-      return links.length ? renderLineHtml(displayRaw, null).html : escHtml(segs[0].text);
-    }
-    return renderLineHtml(displayRaw, null).html;
+    const plain = stripAnsi(normalizeDisplayText(item.output));
+    return renderLineHtml(plain, query).html;
   }
 
   function createLineEl(item, query) {
     const div = document.createElement('div');
-    const displayRaw = normalizeDisplayText(item.output, item);
-    const forced = isForcedCategoryColor(item);
-    const dioStyled = isDioStyledLine(item);
-    let cls = 'line ' + item.category + (item.ansiSource && !forced ? ' ansi-source' : '');
-    if (item.loggerBlock) {
-      cls += ' logger-block';
-      if (item.loggerFrame || isLoggerFrameLine(stripAnsi(displayRaw))) cls += ' logger-frame';
-    }
-    if (dioStyled && !forced) {
-      cls += ' pretty-dio-block';
-      if (item.prettyDioFrame) {
-        cls += ' pretty-dio-frame';
-        const phase = dioPhaseClass(stripAnsi(displayRaw));
-        if (phase) cls += ' ' + phase;
-      }
-    }
-    div.className = cls;
+    div.className = 'line ' + item.category;
     div.dataset.category = item.category;
     div.innerHTML = renderItemHtml(item, query);
     return div;
@@ -1319,7 +995,6 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
       el.style.display = visible ? '' : 'none';
       if (!visible) continue;
 
-      const displayRaw = normalizeDisplayText(item.output, item);
       const html = renderItemHtml(item, query);
       if (el.innerHTML !== html) el.innerHTML = html;
     }
@@ -1377,7 +1052,9 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
   }
   resizeSelect();
 
-  searchEl.addEventListener('input', scheduleHighlight);
+  searchEl.addEventListener('input', () => { syncClearFilterBtn(); scheduleHighlight(); });
+  clearFilterBtn.addEventListener('click', (e) => { e.preventDefault(); clearFilter(); });
+  syncClearFilterBtn();
   categoryEl.addEventListener('change', () => { resizeSelect(); applyFilterAndHighlight(); });
 
   function clearLogs() {
@@ -1498,9 +1175,7 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
   searchEl.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       e.preventDefault();
-      searchEl.value = '';
-      filterHistoryIdx = -1;
-      applyFilterAndHighlight();
+      clearFilter();
       searchEl.blur();
       return;
     }
@@ -1509,17 +1184,19 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
       e.preventDefault();
       filterHistoryIdx = Math.min(filterHistoryIdx + 1, filterHistory.length - 1);
       searchEl.value = filterHistory[filterHistoryIdx];
+      syncClearFilterBtn();
       scheduleHighlight();
       return;
     }
     if (e.key === 'ArrowDown') {
       if (filterHistoryIdx <= 0) {
-        if (filterHistoryIdx === 0) { searchEl.value = ''; filterHistoryIdx = -1; scheduleHighlight(); }
+        if (filterHistoryIdx === 0) { searchEl.value = ''; filterHistoryIdx = -1; syncClearFilterBtn(); scheduleHighlight(); }
         return;
       }
       e.preventDefault();
       filterHistoryIdx--;
       searchEl.value = filterHistory[filterHistoryIdx];
+      syncClearFilterBtn();
       scheduleHighlight();
       return;
     }
@@ -1608,89 +1285,19 @@ function stripAnsi(s: string): string {
   return s.replace(/\x1b\[[0-9;]*m/g, '');
 }
 
-/** Dart compiler / analyzer error or context header line. */
-function isDartCompileLine(output: string): boolean {
-  const t = stripFlutterPrefix(stripAnsi(output));
-  return /\.dart:\d+:\d+:.*\b(Error|Context)\b/i.test(t) ||
-    /^lib\/[\w/.-]+\.dart:\d+:\d+:\s*\bError\b/i.test(t);
-}
-
-/** Source snippet / caret line following a Dart compile error. */
-function isDartCompileContinuation(stripped: string): boolean {
-  const t = stripFlutterPrefix(stripAnsi(stripped));
-  if (/^\s*\^+\s*$/.test(t)) return true;
-  if (/^\s{2,}\S/.test(t) && !/^lib\//.test(t) && !isPrettyDioLine(stripped) && !isDeveloperLogLine(stripped)) {
-    return true;
-  }
-  return false;
-}
-
-/** Dart/Flutter VM stack-trace frame or related error context line. */
-function isStackTraceLine(stripped: string): boolean {
-  const t = stripFlutterPrefix(stripped);
-  return /^When the exception was thrown/.test(t) ||
-    /Failed assertion:/i.test(t) ||
-    /Assertion failed:/i.test(t) ||
-    /^AssertionError\b/.test(t) ||
-    /'package:flutter\/src\//.test(t) ||
-    /^\s*#\d+\s/.test(t) ||
-    /^\#\d+\s/.test(t.trim()) ||
-    /\(package:[\w_]+\/[\w/.-]+\.dart:\d+:\d+\)/.test(t) ||
-    /^The relevant error-causing widget was:/.test(t) ||
-    /^The overflowing /i.test(t) ||
-    /^Consider applying a flex factor/i.test(t) ||
-    /^See also:/.test(t) ||
-    /^During handling (?:of )?this exception/i.test(t) ||
-    /^… \d+ lines skipped …/.test(t);
-}
-
-/** Start of a Flutter framework diagnostic block (exception or assert). */
-function isFlutterDiagnosticStart(stripped: string): boolean {
-  const t = stripDeveloperLogPrefix(stripped);
-  return /^The following assertion was thrown/i.test(t) ||
-    /^The following .+ error occurred/i.test(t);
-}
-
-/** Flutter framework error box header (═══ Exception caught by … ═══). */
-function isFlutterErrorBoxHeader(stripped: string): boolean {
-  const t = stripDeveloperLogPrefix(stripped);
-  return /══╡ EXCEPTION CAUGHT BY/i.test(t) ||
-    /═+\s*Exception caught by/i.test(t) ||
-    (/Exception caught by/i.test(t) && /═{2,}/.test(t)) ||
-    isFlutterDiagnosticStart(stripped);
-}
-
-function isFlutterErrorBoxFooter(stripped: string): boolean {
-  const t = stripDeveloperLogPrefix(stripped).trim();
-  return /^═{10,}$/.test(t);
-}
-
-/** Remove Flutter print prefix for pattern matching. */
-function stripFlutterPrefix(s: string): string {
-  return stripAnsi(s).replace(/^flutter:\s?/, '');
-}
-
-/** logger PrettyPrinter box line (border, stack frame, message inside a box). */
-function isLoggerBoxLine(stripped: string): boolean {
-  const t = stripFlutterPrefix(stripped).trimStart();
-  if (/^[┌└├│]/.test(t)) return true;
-  if (/^[─\-]{4,}$/.test(t)) return true;
-  if (/^\s*#\d+\s/.test(t)) return true;
-  if (/^[🐛💡⚠⛔👾]/.test(t.trim())) return true;
-  return false;
-}
-
-function isLoggerBoxStart(stripped: string): boolean {
-  return /┌/.test(stripFlutterPrefix(stripped));
-}
-
-function isLoggerBoxEnd(stripped: string): boolean {
-  return /└/.test(stripFlutterPrefix(stripped));
-}
-
-function isLoggerFrameLine(stripped: string): boolean {
-  const t = stripFlutterPrefix(stripped).trim();
-  return /^[┌└├│]/.test(t) || /^[─\-]{4,}$/.test(t);
+/**
+ * Classify exactly like VS Code's native Debug Console:
+ * 1. Trust the DAP output event's own `category` (stderr/stdout/console/telemetry/important) —
+ *    this is what the debug adapter itself assigned, no text guessing.
+ * 2. If the raw text carries ANSI color codes (e.g. Dart compiler red/yellow, logger package
+ *    256-color codes), honor them — same as a real terminal / VS Code's built-in ANSI renderer.
+ * No custom "does this look like an error" text-pattern matching.
+ */
+function classifyCategory(output: string, base: string): { category: string; ansiSource: boolean } {
+  if (base === 'stderr') return { category: 'stderr', ansiSource: false };
+  const ansi = classifyByAnsi(output);
+  if (ansi) return { category: ansi, ansiSource: true };
+  return { category: base, ansiSource: false };
 }
 
 /** Map logger PrettyPrinter ANSI 256-color codes → category. */
@@ -1698,12 +1305,10 @@ function loggerCategoryFromAnsi(output: string): { category: string; ansiSource:
   const m = output.match(/\x1b\[38;5;(\d+)m/);
   if (m) {
     const n = parseInt(m[1], 10);
-    if (n === 244 || n === 245 || n === 246) return { category: 'telemetry', ansiSource: true };
-    if ([12, 39, 45, 51, 27, 33, 38, 75].includes(n)) return { category: 'console', ansiSource: true };
+    if ([12, 39, 45, 51, 27, 33, 38, 75, 244, 245, 246].includes(n)) return { category: 'console', ansiSource: true };
     if ([46, 82, 118, 42, 35, 40, 76].includes(n)) return { category: 'stdout', ansiSource: true };
-    if (n === 208 || n === 214 || n === 226 || n === 220) return { category: 'warn', ansiSource: true };
-    if (n === 196 || n === 197 || n === 203) return { category: 'stderr', ansiSource: true };
-    if (n === 199 || n === 200 || n === 201) return { category: 'stderr', ansiSource: true };
+    if ([208, 214, 226, 220].includes(n)) return { category: 'warn', ansiSource: true };
+    if ([196, 197, 199, 200, 201, 203].includes(n)) return { category: 'stderr', ansiSource: true };
   }
   if (/\x1b\[(?:34|36|94|96)m/.test(output)) return { category: 'console', ansiSource: true };
   if (/\x1b\[(?:32|92)m/.test(output)) return { category: 'stdout', ansiSource: true };
@@ -1712,454 +1317,16 @@ function loggerCategoryFromAnsi(output: string): { category: string; ansiSource:
   return null;
 }
 
-/** logger emoji → category (PrettyPrinter fallback when ANSI stripped). */
-function loggerCategoryFromEmoji(stripped: string): { category: string; ansiSource: boolean } | null {
-  const t = stripFlutterPrefix(stripped);
-  if (/🐛/.test(t)) return { category: 'console', ansiSource: true };
-  if (/💡/.test(t)) return { category: 'stdout', ansiSource: true };
-  if (/⚠/.test(t)) return { category: 'warn', ansiSource: true };
-  if (/⛔/.test(t)) return { category: 'stderr', ansiSource: true };
-  if (/👾/.test(t)) return { category: 'stderr', ansiSource: true };
-  return null;
-}
-
 /**
- * Layer 1: classify by ANSI escape color embedded by the tool itself.
- * - Dart compiler colors errors red, warnings yellow.
- * - logger package uses 256-color: 196/199 (red/pink) for e/f, 208 (orange) for w, 12/39 (blue) for d/i.
- * Returns category hint or null (null = no ANSI color hint found).
+ * Classify by ANSI escape color embedded by the tool itself (Dart compiler red/yellow,
+ * logger package 256-color codes). Returns null when no ANSI color hint is present.
  */
-function classifyByAnsi(output: string): 'stderr' | 'warn' | 'stdout' | 'console' | 'telemetry' | null {
+function classifyByAnsi(output: string): 'stderr' | 'warn' | 'stdout' | 'console' | null {
   const logger = loggerCategoryFromAnsi(output);
-  if (logger) return logger.category as 'stderr' | 'warn' | 'stdout' | 'console' | 'telemetry';
-  // Basic red (31), bright red (91), 256-color red (196) / pink (199) — errors & fatals
-  if (/\x1b\[(?:31|91)m/.test(output) || /\x1b\[38;5;(?:196|199)m/.test(output)) {
-    return 'stderr';
-  }
-  // Basic yellow (33), bright yellow (93), 256-color orange (208) — warnings
-  if (/\x1b\[(?:33|93)m/.test(output) || /\x1b\[38;5;208m/.test(output)) {
-    return 'warn';
-  }
+  if (logger) return logger.category as 'stderr' | 'warn' | 'stdout' | 'console';
+  if (/\x1b\[(?:31|91)m/.test(output) || /\x1b\[38;5;(?:196|199)m/.test(output)) return 'stderr';
+  if (/\x1b\[(?:33|93)m/.test(output) || /\x1b\[38;5;208m/.test(output)) return 'warn';
   return null;
-}
-
-/** Dart / Flutter error patterns — dart.dev/language/error-handling + docs.flutter.dev/testing/errors */
-function matchesDartFlutterError(text: string): boolean {
-  const t = stripDeveloperLogPrefix(text);
-  return (
-    // Android logcat
-    /^[EF]\/flutter\s*\(\s*\d+\s*\):/.test(t) ||
-    /^E\/AndroidRuntime\s*\(\s*\d+\s*\):/.test(t) ||
-    /^FATAL EXCEPTION:/.test(t) ||
-    // Flutter framework error / assert boxes
-    /══╡ EXCEPTION CAUGHT BY/.test(t) ||
-    (/Exception caught by/i.test(t) && /═{2,}/.test(t)) ||
-    /^The following assertion was thrown/i.test(t) ||
-    /^The following .+ (was thrown|error occurred)/i.test(t) ||
-    /^Another exception was thrown:/.test(t) ||
-    /^When the exception was thrown/.test(t) ||
-    /Failed assertion:/i.test(t) ||
-    /Assertion failed:/i.test(t) ||
-    /^AssertionError\b/.test(t) ||
-    /\bDartError\b/.test(t) ||
-    // Dart VM / async / platform
-    /^Unhandled Exception:/i.test(t) ||
-    /^flutter: Unhandled Exception:/.test(text) ||
-    /^(?:Exception|Error|FormatException|StateError|RangeError|TypeError|NoSuchMethodError|ArgumentError|AssertionError|LateInitializationError|UnimplementedError|StackOverflowError|ConcurrentModificationError|UnsupportedError|NullThrownError|MissingPluginException|PlatformException|FlutterError|OutOfMemoryError|ClientException|HandshakeException|SocketException|HttpException|ProviderException|CircularDependencyError|DartError):/.test(t) ||
-    /^flutter: (?:Exception|Error|FormatException|StateError|RangeError|TypeError|NoSuchMethodError|ArgumentError|AssertionError|NullThrownError|StackOverflowError|ConcurrentModificationError|UnsupportedError|LateInitializationError|MissingPluginException|PlatformException):/.test(text) ||
-    // Compiler / analyzer
-    /\.dart:\d+:\d+:.*\bError\b/i.test(t) ||
-    /^lib\/[\w/.-]+\.dart:\d+:\d+:\s*\bError\b/i.test(t) ||
-    /\.dart:\d+:\d+:.*\bContext\b/i.test(t) ||
-    // Stack trace frames
-    /^\s*#\d+\s/.test(t) ||
-    /\(package:[\w_]+\/[\w/.-]+\.dart:\d+:\d+\)/.test(t) ||
-    /^The relevant error-causing widget was:/.test(t) ||
-    /^See also:/.test(t) ||
-    /^During handling (?:of )?this exception/i.test(t) ||
-    /^Another exception was thrown while/i.test(t) ||
-    // Common Flutter layout / render failures (build/layout/paint phase)
-    /^The overflowing /i.test(t) ||
-    /^Consider applying a flex factor/i.test(t) ||
-    /^The specific RenderFlex/i.test(t) ||
-    /^Either the assertion indicates/i.test(t) ||
-    /^To inspect this widget in Flutter DevTools/i.test(t) ||
-    /^If (?:this message did not help|none of these)/i.test(t) ||
-    /'package:flutter\/src\//.test(t) ||
-    /RenderFlex overflowed/.test(t) ||
-    /overflowed by \d+ pixels/.test(t) ||
-    /\bwas not laid out\b/i.test(t) ||
-    /viewport was given unbounded/i.test(t) ||
-    /infinite (?:height|width|size)/i.test(t) ||
-    /No Material(?:Localizations| widget)? found/i.test(t) ||
-    /setState\(\) or markNeedsBuild\(\) called during build/i.test(t) ||
-    /Looking up a deactivated widget/i.test(t) ||
-    /Duplicate GlobalKey/i.test(t) ||
-    /Incorrect use of ParentDataWidget/i.test(t) ||
-    /Cannot hit test a render box/i.test(t) ||
-    // logger emoji fallback
-    /[⛔👾]/.test(t)
-  );
-}
-
-/** Dart / Flutter warnings — analyzer hints, deprecations, logcat W */
-function matchesDartFlutterWarn(text: string): boolean {
-  const t = text.replace(/^flutter:\s?/, '');
-  return (
-    /^W\/flutter\s*\(\s*\d+\s*\):/.test(t) ||
-    /\.dart:\d+:\d+:.*\bWarning\b/i.test(t) ||
-    /\.dart:\d+:\d+:.*\bHint\b/i.test(t) ||
-    /^info •/.test(t) ||
-    /\bdeprecated_member_use\b/.test(t) ||
-    /⚠/.test(t)
-  );
-}
-
-/**
- * Layer 2: classify by text pattern (fallback when ANSI is absent, e.g. logcat strips it).
- * Returns 'stderr' | 'warn' | null.
- */
-function classifyByPattern(output: string): 'stderr' | 'warn' | null {
-  const text = stripAnsi(output);
-  if (matchesDartFlutterError(text)) return 'stderr';
-  if (matchesDartFlutterWarn(text)) return 'warn';
-  return null;
-}
-function stripDeveloperLogPrefix(s: string): string {
-  return stripAnsi(s).replace(/^flutter:\s?/, '').replace(/^\[log\]\s?/, '');
-}
-
-/** flutter_pretty_dio_logger block markers (uses dart:developer log). */
-function isPrettyDioBlockStart(stripped: string): boolean {
-  const t = stripDeveloperLogPrefix(stripped);
-  return /=+\s*on(?:Request|Response|Error)\s*=+\s*BEGIN\s*=+/i.test(t);
-}
-
-function isPrettyDioBlockEnd(stripped: string): boolean {
-  const t = stripDeveloperLogPrefix(stripped);
-  return /=+\s*on(?:Request|Response|Error)\s*=+\s*END\s*=+/i.test(t);
-}
-
-function isPrettyDioBlockFrame(stripped: string): boolean {
-  return isPrettyDioBlockStart(stripped) || isPrettyDioBlockEnd(stripped);
-}
-
-/** Recognise flutter_pretty_dio_logger output lines. */
-function isPrettyDioLine(stripped: string): boolean {
-  const t = stripDeveloperLogPrefix(stripped);
-  if (isPrettyDioBlockStart(stripped) || isPrettyDioBlockEnd(stripped)) return true;
-  if (/Request\s*║|Response\s*║|DioError\s*║/.test(t)) return true;
-  if (/^Uri\s*║/.test(t)) return true;
-  if (/\[---(?:requestHeader|requestBody|responseHeader|responseBody|queryParameters|cURL|FormData)/i.test(t)) return true;
-  if (/^Processing Time:/.test(t)) return true;
-  if (/^curl -i\b/.test(t)) return true;
-  return false;
-}
-
-function isDeveloperLogLine(stripped: string): boolean {
-  return /^flutter:\s*\[log\]/.test(stripped) || /^\[log\]/.test(stripped);
-}
-
-/** Dio block body line (JSON / headers split across lines without repeating [log]). */
-function isDioBlockContinuation(stripped: string): boolean {
-  const t = stripDeveloperLogPrefix(stripped);
-  if (/^\s*$/.test(t)) return true;
-  if (isPrettyDioLine(stripped) || isDeveloperLogLine(stripped)) return true;
-  if (/^\s*[\[{]/.test(t)) return true;
-  if (/^\s*[\]}],?\s*$/.test(t)) return true;
-  if (/^\s*"/.test(t)) return true;
-  if (/^\s*-/.test(t) && /:\s/.test(t)) return true;
-  if (/^\s*#\d+\s/.test(t)) return true;
-  if (/\(package:[\w_]+\/[\w/.-]+\.dart:\d+:\d+\)/.test(t)) return true;
-  return false;
-}
-
-/** Dio / API log line — must not inherit Flutter error coloring. */
-function isDioNetworkLine(stripped: string): boolean {
-  return isPrettyDioBlockStart(stripped) || isPrettyDioBlockEnd(stripped) ||
-    isPrettyDioLine(stripped) || isDioBlockContinuation(stripped);
-}
-
-/** Hot restart / reload — reset error block state so colors don't bleed. */
-function isSessionResetLine(stripped: string): boolean {
-  const t = stripDeveloperLogPrefix(stripped);
-  return /^Restarted application in \d+/i.test(t) ||
-    /^Performing hot restart/i.test(t) ||
-    /^Performing hot reload/i.test(t) ||
-    /^Hot reload (?:finished|complete)/i.test(t) ||
-    /^Syncing files to device/i.test(t) ||
-    /^Reloaded \d+ libraries/.test(t) ||
-    /^Flutter run key commands\./i.test(t) ||
-    /^A Dart VM Service on/i.test(t) ||
-    /^The Flutter DevTools debugger/i.test(t);
-}
-
-/** Hard boundary — unrelated log family; drop all sticky block state. */
-function isLogBoundaryLine(stripped: string): boolean {
-  return isSessionResetLine(stripped) ||
-    /^[A-Z]\/\w+\s*\(\s*\d+/.test(stripped) ||
-    isPrettyDioBlockStart(stripped) ||
-    isLoggerBoxStart(stripped) ||
-    isFlutterErrorBoxHeader(stripped) ||
-    isDartCompileLine(stripped);
-}
-
-/** Lines inside a Flutter error / assert / stack / RenderObject dump. */
-function isFlutterDiagnosticContinuation(stripped: string): boolean {
-  const t = stripDeveloperLogPrefix(stripped);
-  if (/^\s*$/.test(t)) return true;
-  if (isFlutterErrorBoxFooter(stripped)) return true;
-  if (isFlutterErrorBoxHeader(stripped)) return true;
-  if (isStackTraceLine(stripped)) return true;
-  if (isFlutterDiagnosticStart(stripped)) return true;
-  if (/^The relevant error-causing widget was:/.test(t)) return true;
-  if (/^See also:/.test(t)) return true;
-  if (/Failed assertion:/i.test(t) || /Assertion failed:/i.test(t)) return true;
-  if (/RenderFlex overflowed|viewport was given unbounded|was not laid out/i.test(t)) return true;
-  if (/Viewports expand in the cross axis|The following RenderObject was being processed/i.test(t)) return true;
-  if (/^Another exception was thrown/.test(t)) return true;
-  if (/^\(elided \d+ frames/.test(t)) return true;
-  if (/^Render[A-Z]\w*(?:#\d+|\()/.test(t.trim())) return true;
-  if (/^(creator|parentData|constraints|size|offset|transform|configuration|child|children)(?: \d+)?:/.test(t.trim())) return true;
-  if (/NEEDS-LAYOUT|NEEDS-PAINT|NEEDS-COMPOSITING|MISSING|geometry is not known/i.test(t)) return true;
-  if (/BoxConstraints|RenderSliver|RenderViewport|RenderObject|AxisDirection|crossAxisDirection/i.test(t)) return true;
-  if (/^\s{2,}\S/.test(t)) return true;
-  if (/'package:flutter\/src\//.test(t)) return true;
-  if (/file:\/\/[^\s]+/.test(t)) return true;
-  return false;
-}
-
-/** Any flutter_pretty_dio_logger output — ends Flutter diagnostic block. */
-function isDioExclusiveLine(stripped: string): boolean {
-  if (isPrettyDioBlockStart(stripped) || isPrettyDioBlockEnd(stripped)) return true;
-  if (isPrettyDioLine(stripped)) return true;
-  const t = stripDeveloperLogPrefix(stripped);
-  if (/\[---(?:requestHeader|requestBody|responseHeader|responseBody|queryParameters|cURL|FormData)/i.test(t)) return true;
-  if (/=+\s*END\s*=+/i.test(t) && /on(?:Request|Response|Error)/i.test(t)) return true;
-  return false;
-}
-
-/** End Flutter diagnostic block — unrelated log family only. */
-function isHardDiagnosticEnd(stripped: string): boolean {
-  if (isSessionResetLine(stripped)) return true;
-  if (isDioExclusiveLine(stripped)) return true;
-  if (isLoggerBoxStart(stripped)) return true;
-  if (isDartCompileLine(stripped)) return true;
-  if (/^[A-Z]\/\w+\s*\(\s*\d+/.test(stripped)) return true;
-  if (/^I\/flutter\s*\(\s*\d+\s*\):/.test(stripped)) return true;
-  if (/^D\/flutter\s*\(\s*\d+\s*\):/.test(stripped)) return true;
-  return false;
-}
-
-/** Per-line block flags carried across output events (must not bleed categories). */
-type LogBlockState = {
-  dio: boolean;
-  dioError: boolean;
-  compile: boolean;
-  diagnostic: boolean;
-  logger: boolean;
-  loggerCategory: string;
-  loggerAnsiSource: boolean;
-};
-
-function emptyLogBlockState(): LogBlockState {
-  return {
-    dio: false,
-    dioError: false,
-    compile: false,
-    diagnostic: false,
-    logger: false,
-    loggerCategory: 'console',
-    loggerAnsiSource: true,
-  };
-}
-
-/** Drop block state when the current line clearly belongs to a different log family. */
-function expireStaleBlocks(stripped: string, s: LogBlockState): LogBlockState {
-  if (isLogBoundaryLine(stripped)) return { ...s, compile: false, diagnostic: false };
-
-  const next = { ...s };
-
-  if (next.diagnostic && isHardDiagnosticEnd(stripped)) {
-    next.diagnostic = false;
-  }
-
-  if (next.compile && !isDartCompileLine(stripped) && !isDartCompileContinuation(stripped)) {
-    next.compile = false;
-  }
-
-  if (next.dio) {
-    if (isPrettyDioBlockEnd(stripped)) {
-      next.dio = false;
-      next.dioError = false;
-    } else if (!isDioNetworkLine(stripped) && !isDeveloperLogLine(stripped) && !isDioBlockContinuation(stripped)) {
-      next.dio = false;
-      next.dioError = false;
-    }
-  }
-
-  if (next.logger && isLoggerBoxEnd(stripped)) {
-    next.logger = false;
-  }
-
-  return next;
-}
-
-type ClassifiedLogLine = {
-  category: string;
-  ansiSource: boolean;
-  loggerBlock: boolean;
-  loggerFrame: boolean;
-  prettyDioBlock: boolean;
-  prettyDioFrame: boolean;
-  state: LogBlockState;
-};
-
-/** Classify one output line; block state applies only to known continuations. */
-function classifyOutputLine(line: string, base: string, prev: LogBlockState): ClassifiedLogLine {
-  const stripped = stripAnsi(line);
-  let state = expireStaleBlocks(stripped, prev);
-
-  if (isSessionResetLine(stripped) || /^[A-Z]\/\w+\s*\(\s*\d+/.test(stripped)) {
-    state = emptyLogBlockState();
-  }
-
-  let category = base;
-  let ansiSource = false;
-  let loggerBlock = false;
-  let loggerFrame = false;
-  let prettyDioBlock = false;
-  let prettyDioFrame = false;
-
-  const logText = stripDeveloperLogPrefix(stripped);
-  const dioExclusive = isDioExclusiveLine(stripped);
-
-  // ── 1. New block starts (Dio first — must not inherit Flutter diagnostic red) ──
-  if (isPrettyDioBlockStart(stripped)) {
-    state = { ...emptyLogBlockState(), dio: true, dioError: /onError/i.test(logText) };
-    prettyDioBlock = true;
-    prettyDioFrame = true;
-    category = state.dioError ? 'stderr' : 'network';
-    return { category, ansiSource, loggerBlock, loggerFrame, prettyDioBlock, prettyDioFrame, state };
-  }
-
-  // Start or continue Dio block (clears diagnostic immediately)
-  if (!state.dio && !state.compile && dioExclusive) {
-    state = { ...state, dio: true, diagnostic: false, dioError: /DioError\s*║|onError/i.test(logText) };
-  }
-  if (state.dio && (isDioNetworkLine(stripped) || isDeveloperLogLine(stripped) || isDioBlockContinuation(stripped))) {
-    state.diagnostic = false;
-    prettyDioBlock = true;
-    prettyDioFrame = isPrettyDioBlockFrame(stripped);
-    if (/DioError\s*║/.test(logText)) state.dioError = true;
-    if (/Status:\s*(?:[45]\d{2})\b/i.test(logText)) state.dioError = true;
-    if (isPrettyDioBlockEnd(stripped)) {
-      state.dio = false;
-      state.dioError = false;
-    }
-    category = state.dioError ? 'stderr' : 'network';
-    return { category, ansiSource: false, loggerBlock, loggerFrame, prettyDioBlock, prettyDioFrame, state };
-  }
-
-  if (isLoggerBoxStart(stripped)) {
-    const fromAnsi = loggerCategoryFromAnsi(line);
-    const fromEmoji = loggerCategoryFromEmoji(stripped);
-    const cat = fromAnsi?.category ?? fromEmoji?.category ?? 'console';
-    const src = fromAnsi?.ansiSource ?? fromEmoji?.ansiSource ?? true;
-    state = { ...emptyLogBlockState(), logger: true, loggerCategory: cat, loggerAnsiSource: src };
-    loggerBlock = true;
-    category = cat;
-    ansiSource = src;
-    return { category, ansiSource, loggerBlock, loggerFrame, prettyDioBlock, prettyDioFrame, state };
-  }
-
-  if (isDartCompileLine(line)) {
-    state = { ...emptyLogBlockState(), compile: true };
-    return { category: 'stderr', ansiSource: false, loggerBlock, loggerFrame, prettyDioBlock, prettyDioFrame, state };
-  }
-
-  if (isFlutterErrorBoxHeader(stripped)) {
-    state = { ...emptyLogBlockState(), diagnostic: true };
-    return { category: 'stderr', ansiSource: false, loggerBlock, loggerFrame, prettyDioBlock, prettyDioFrame, state };
-  }
-
-  // ── 2. Active block continuations ─────────────────────────
-  if (state.compile && isDartCompileContinuation(stripped)) {
-    state = { ...state, dio: false, dioError: false, logger: false, diagnostic: false };
-    return { category: 'stderr', ansiSource: false, loggerBlock, loggerFrame, prettyDioBlock, prettyDioFrame, state };
-  }
-
-  // Flutter diagnostic — only after Dio/Logger/Compile; never bleed into other log types
-  if (state.diagnostic) {
-    if (isHardDiagnosticEnd(stripped)) {
-      state.diagnostic = false;
-    } else if (isFlutterDiagnosticContinuation(stripped)) {
-      state = { ...state, dio: false, dioError: false, logger: false };
-      return { category: 'stderr', ansiSource: false, loggerBlock, loggerFrame, prettyDioBlock, prettyDioFrame, state };
-    } else {
-      state.diagnostic = false;
-    }
-  }
-
-  if (state.logger) {
-    loggerBlock = true;
-    loggerFrame = isLoggerFrameLine(stripped);
-    category = state.loggerCategory;
-    ansiSource = state.loggerAnsiSource;
-    const emojiCat = loggerCategoryFromEmoji(stripped);
-    if (emojiCat) {
-      state = { ...state, loggerCategory: emojiCat.category, loggerAnsiSource: emojiCat.ansiSource };
-      category = emojiCat.category;
-      ansiSource = emojiCat.ansiSource;
-    } else {
-      const ansiCat = loggerCategoryFromAnsi(line);
-      if (ansiCat && !loggerFrame) {
-        state = { ...state, loggerCategory: ansiCat.category, loggerAnsiSource: ansiCat.ansiSource };
-        category = ansiCat.category;
-        ansiSource = ansiCat.ansiSource;
-      }
-    }
-    if (isLoggerBoxEnd(stripped)) state.logger = false;
-    return { category, ansiSource, loggerBlock, loggerFrame, prettyDioBlock, prettyDioFrame, state };
-  }
-
-  // ── 3. Fresh per-line classification ──
-  const classified = classifyCategory(line, base);
-  category = classified.category;
-  ansiSource = classified.ansiSource;
-
-  if (state.compile) state.compile = false;
-  if (state.dio && !isDioNetworkLine(stripped)) { state.dio = false; state.dioError = false; }
-
-  return { category, ansiSource, loggerBlock, loggerFrame, prettyDioBlock, prettyDioFrame, state };
-}
-
-/**
- * Main classifier: ANSI layer first (most accurate), then pattern layer (fallback).
- * Returns category + whether color came from ANSI (so webview can let parseAnsi drive rendering).
- */
-function classifyCategory(output: string, base: string): { category: string; ansiSource: boolean } {
-  if (base === 'stderr') return { category: 'stderr', ansiSource: false };
-  const stripped = stripAnsi(output);
-  const logText = stripDeveloperLogPrefix(stripped);
-  if (isFlutterErrorBoxHeader(stripped)) {
-    return { category: 'stderr', ansiSource: false };
-  }
-  if (!isDioExclusiveLine(stripped) && !isDioNetworkLine(stripped) && matchesDartFlutterError(logText)) {
-    return { category: 'stderr', ansiSource: false };
-  }
-  const ansi = classifyByAnsi(output);
-  if (ansi) return { category: ansi, ansiSource: true };
-  const pattern = classifyByPattern(output);
-  if (pattern) return { category: pattern, ansiSource: false };
-  if (isPrettyDioLine(stripped)) {
-    const t = stripDeveloperLogPrefix(stripped);
-    if (/onError/i.test(t) && (isPrettyDioBlockStart(stripped) || /DioError\s*║/.test(t))) {
-      return { category: 'stderr', ansiSource: false };
-    }
-    return { category: 'network', ansiSource: false };
-  }
-  return { category: base, ansiSource: false };
 }
 
 const LAST_LAUNCH_KEY = 'flutterDebuggerPlus.lastLaunch';
@@ -2445,13 +1612,6 @@ export function activate(context: vscode.ExtensionContext) {
       const cfg = vscode.workspace.getConfiguration('flutterDebuggerPlus');
       if (cfg.get<boolean>('onlyFlutterDart', true) && !isFlutterOrDartSession(session)) return undefined;
 
-      // Sticky block state — carried across output events within one debug session.
-      let blockState = emptyLogBlockState();
-
-      const resetBlockState = () => {
-        blockState = emptyLogBlockState();
-      };
-
       return {
         onWillReceiveMessage(message: unknown) {
           const msg = message as Record<string, unknown>;
@@ -2460,7 +1620,6 @@ export function activate(context: vscode.ExtensionContext) {
           if (command === 'restart' || command === 'hotRestart') {
             const c = vscode.workspace.getConfiguration('flutterDebuggerPlus');
             if (c.get<boolean>('clearOnRestart', true)) store.clear();
-            resetBlockState();
           }
         },
         onDidSendMessage(message: unknown) {
@@ -2471,28 +1630,24 @@ export function activate(context: vscode.ExtensionContext) {
           if (!output) return;
           const base = String(body.category ?? 'console');
 
-          const lines = output.replace(/\r\n/g, '\n').split('\n');
-          for (let i = 0; i < lines.length; i++) {
-            let line = lines[i];
-            if (line === '' && i === lines.length - 1) continue;
-
+          // Match VS Code's native Debug Console: every line inherits the DAP event's
+          // own category (stderr/stdout/console/...), overridden only by ANSI color
+          // codes embedded in that line. No text-pattern "does this look like an
+          // error" guessing, no cross-line/session state.
+          const rawLines = output.replace(/\r\n/g, '\n').split('\n');
+          for (let i = 0; i < rawLines.length; i++) {
+            let line = rawLines[i];
+            if (line === '' && i === rawLines.length - 1) continue;
             if (line.includes('\\^[')) {
               line = line.replace(/\\\^\[/g, '\x1b').replace(/\s*<…>\s*$/, '');
             }
 
-            const result = classifyOutputLine(line, base, blockState);
-            blockState = result.state;
-
+            const result = classifyCategory(line, base);
             store.add({
               session: session.name,
               category: result.category,
-              ansiSource: (result.category === 'stderr' || result.category === 'warn')
-                ? false : result.ansiSource,
+              ansiSource: false,
               output: line,
-              loggerBlock: result.loggerBlock,
-              loggerFrame: result.loggerFrame,
-              prettyDioBlock: result.prettyDioBlock,
-              prettyDioFrame: result.prettyDioFrame,
             });
           }
         }

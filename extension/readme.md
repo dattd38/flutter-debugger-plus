@@ -18,7 +18,8 @@ Detects file references in log output and makes them clickable.
 
 ### 🔍 Filter Bar (always visible — VS Code Debug Console style)
 
-- Filter input always at top with **Cc** · **W** · **.*** toggles and match navigation
+- Filter input always at top with **Cc** · **W** · **.\*** toggles and match navigation
+- **Clear (✕)** button inside the filter field — appears when text is present; also clears with `ESC`
 - `↑` / `↓` in filter for search history · `ESC` clears filter
 - `Cmd+F` / `Ctrl+F` focuses filter with selected text
 
@@ -46,14 +47,17 @@ If there is no `launch.json`, **Debug** falls back to the Dart extension / **F5*
 
 After debug starts, **Flutter Console+** opens automatically (if `autoRevealOnFlutterDebug` is enabled).
 
-### 🚨 Error & Warning Highlighting
+### 🚨 Error & Warning Highlighting — same as VS Code's Debug Console
 
-Logs are classified per line and colored automatically:
+Colors follow the exact same rule VS Code's native Debug Console uses — no custom text-pattern guessing:
 
-- **Red (stderr):** Dart/Flutter exceptions and errors — including `AssertionError`, `Failed assertion:`, layout failures (`RenderFlex overflowed`, unbounded viewport), compile errors, stack traces, logcat `E/flutter`, and Flutter diagnostic blocks (`Exception caught by…`, `The following assertion was thrown…`). Based on [Dart error handling](https://dart.dev/language/error-handling) and [Flutter error docs](https://docs.flutter.dev/testing/errors).
-- **Yellow (warn):** Analyzer warnings/hints, deprecations, logcat `W/flutter`, logger `⚠` output.
+- **Red (stderr):** the debug adapter (Dart/Flutter) tagged this output line as `stderr`.
+- **Yellow (warn) / Red / other:** ANSI color codes embedded in the line itself (e.g. the Dart compiler's red/yellow output, or the `logger` package's 256-color codes) are honored, just like a real terminal.
+- **Default (info/log):** everything else — `stdout`/`console` output with no ANSI hint.
 
-File paths in error lines (`package:…`, `lib/…`, `file:///…`) stay clickable.
+Since a debug adapter usually sends a whole multi-line message (e.g. a full Flutter error box) as one `output` event with one category, every line split from that event keeps the same color — matching what you'd see in the native Debug Console.
+
+File paths in log lines (`package:…`, `lib/…`, `file:///…`) stay clickable regardless of category.
 
 ### ⚡ Performance
 
