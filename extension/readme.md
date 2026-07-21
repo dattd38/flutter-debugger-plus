@@ -29,7 +29,20 @@ Detects file references in log output and makes them clickable.
 - **Hover tooltips** on toolbar buttons (Android Studio style — auto-hide after a configurable duration)
 - **Soft wrap** toggle — wrap long lines or scroll horizontally
 - **Scroll to the end** (auto-follow toggle — releases when you scroll up)
-- **Clear logs** · right-click log area for **Copy** / **Clear Log**
+- **Clear logs** · right-click log area for **Copy** / **Copy All** / **Clear Log**
+
+### 🔤 Configurable Log Typography
+
+Customize how log text looks without changing your editor theme:
+
+| Setting | Default | Behavior |
+| ------- | ------- | -------- |
+| `fontSize` | `0` | px; `0` follows `editor.fontSize` |
+| `fontFamily` | `""` | empty follows `editor.fontFamily` |
+| `lineHeight` | `1.45` | unitless multiplier of the font size |
+| `fontColor` | `""` | CSS color for normal lines only; empty follows the theme (stderr / warn / ANSI / links unchanged) |
+
+Changes apply live — no reload required.
 
 ### ▶ Quick Debug (Editor Title Bar)
 
@@ -73,7 +86,11 @@ File paths in log lines (`package:…`, `lib/…`, `file:///…`) stay clickable
   "flutterDebuggerPlus.onlyFlutterDart": true,
   "flutterDebuggerPlus.maxLines": 5000,
   "flutterDebuggerPlus.clearOnRestart": true,
-  "flutterDebuggerPlus.tooltipDuration": 3
+  "flutterDebuggerPlus.tooltipDuration": 3,
+  "flutterDebuggerPlus.fontSize": 0,
+  "flutterDebuggerPlus.fontFamily": "",
+  "flutterDebuggerPlus.lineHeight": 1.45,
+  "flutterDebuggerPlus.fontColor": ""
 }
 ```
 
@@ -85,6 +102,10 @@ File paths in log lines (`package:…`, `lib/…`, `file:///…`) stay clickable
 | `maxLines`                 | `5000`  | Maximum number of log lines kept in memory                                |
 | `clearOnRestart`           | `true`  | Clear logs on hot restart / new debug session                             |
 | `tooltipDuration`          | `3`     | Toolbar tooltip visibility in seconds; `0` = until pointer leaves         |
+| `fontSize`                 | `0`     | Log font size in px; `0` follows `editor.fontSize`                        |
+| `fontFamily`               | `""`    | Log font family; empty follows `editor.fontFamily`                        |
+| `lineHeight`               | `1.45`  | Log line spacing multiplier                                              |
+| `fontColor`                | `""`    | Default color for normal log lines; empty follows the theme               |
 
 ## Project Details
 

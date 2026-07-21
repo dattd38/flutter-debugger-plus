@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.9
+
+### Added
+
+- **Configurable log typography** (ported from community PR #3 by @bilalelsayed97):
+  - `flutterDebuggerPlus.fontSize` — px; `0` follows `editor.fontSize`
+  - `flutterDebuggerPlus.fontFamily` — empty follows `editor.fontFamily`
+  - `flutterDebuggerPlus.lineHeight` — unitless multiplier (default `1.45`)
+  - `flutterDebuggerPlus.fontColor` — CSS color for normal log text only; empty follows the theme. Leaves stderr, warnings, ANSI colors, and links unchanged
+- **Copy All** in the log context menu — copies the entire log buffer (with a clipboard fallback). Existing **Copy** (selection) and **Clear Log** are unchanged
+- Typography settings re-render the console live when changed
+
 ## 0.0.8
 
 ### Added

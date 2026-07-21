@@ -183,6 +183,16 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
         if (e.affectsConfiguration('flutterDebuggerPlus.tooltipDuration')) {
           this.pushTooltipConfig();
         }
+        // Font is baked into the webview <style>, so regenerate the HTML.
+        // The webview re-requests its logs via its existing ready -> init flow.
+        if (
+          e.affectsConfiguration('flutterDebuggerPlus.fontSize') ||
+          e.affectsConfiguration('flutterDebuggerPlus.fontFamily') ||
+          e.affectsConfiguration('flutterDebuggerPlus.lineHeight') ||
+          e.affectsConfiguration('flutterDebuggerPlus.fontColor')
+        ) {
+          if (this.view) { this.view.webview.html = this.getHtml(); }
+        }
       })
     );
   }
@@ -230,6 +240,27 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
   private getHtml(): string {
     const nonce = getNonce();
     const tooltipDurationMs = this.tooltipDurationMs();
+    const cfg = vscode.workspace.getConfiguration('flutterDebuggerPlus');
+    // Font overrides for the log area. Empty / 0 means "follow the editor".
+    const cfgFontSize = cfg.get<number>('fontSize', 0);
+    const cfgFontFamily = (cfg.get<string>('fontFamily', '') ?? '').trim();
+    const logsFontSize = cfgFontSize && cfgFontSize > 0
+      ? `${cfgFontSize}px`
+      : 'var(--vscode-editor-font-size)';
+    // Escape closing braces / angle brackets defensively so the value can't break the <style> block.
+    const logsFontFamily = cfgFontFamily
+      ? cfgFontFamily.replace(/[<>{}]/g, '')
+      : 'var(--vscode-editor-font-family)';
+    // Vertical line spacing for the log area (unitless multiplier of the font size).
+    const cfgLineHeight = cfg.get<number>('lineHeight', 1.45);
+    const logsLineHeight = cfgLineHeight && cfgLineHeight > 0 ? cfgLineHeight : 1.45;
+    // Default text color for normal log lines. Empty = follow the theme.
+    // Leaves stderr (red), warnings (yellow), ANSI colors and links untouched.
+    const cfgFontColor = (cfg.get<string>('fontColor', '') ?? '').trim();
+    const safeFontColor = cfgFontColor.replace(/[<>{};]/g, '');
+    const fontColorCss = safeFontColor
+      ? `#logs, #logs .stdout, #logs .console { color: ${safeFontColor}; }`
+      : '';
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -436,9 +467,9 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
   #logsWrap { flex: 1; overflow: auto; }
   #logs {
     padding: 6px 8px;
-    font-family: var(--vscode-editor-font-family);
-    font-size: var(--vscode-editor-font-size);
-    line-height: 1.45;
+    font-family: ${logsFontFamily};
+    font-size: ${logsFontSize};
+    line-height: ${logsLineHeight};
   }
   .line {
     white-space: pre-wrap;
@@ -453,6 +484,10 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
   .stdout, .console { color: var(--vscode-debugConsole-infoForeground); }
   .stderr  { color: var(--vscode-debugConsole-errorForeground); }
   .warn    { color: var(--vscode-debugConsole-warningForeground); }
+  /* Optional user-defined default text color (normal lines only) */
+  ${fontColorCss}
+  /* ANSI-colored lines inherit so inline segment colors win */
+  .ansi-source { color: inherit; }
 
   .line.stderr .file-link {
     color: inherit;
@@ -637,6 +672,7 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
 <div id="tipHost" hidden aria-hidden="true"></div>
 <div id="ctxMenu" class="ctx-menu" hidden>
   <button class="ctx-item" id="ctxCopy" type="button">Copy</button>
+  <button class="ctx-item" id="ctxCopyAll" type="button">Copy All</button>
   <div class="ctx-sep"></div>
   <button class="ctx-item" id="ctxClear" type="button">Clear Log</button>
 </div>
@@ -659,6 +695,7 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
   const prevBtn    = document.getElementById('prev');
   const ctxMenu        = document.getElementById('ctxMenu');
   const ctxCopy        = document.getElementById('ctxCopy');
+  const ctxCopyAll     = document.getElementById('ctxCopyAll');
   const ctxClear       = document.getElementById('ctxClear');
   const optCase  = document.getElementById('optCase');
   const optWord  = document.getElementById('optWord');
@@ -932,7 +969,7 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
 
   function createLineEl(item, query) {
     const div = document.createElement('div');
-    div.className = 'line ' + item.category;
+    div.className = 'line ' + item.category + (item.ansiSource ? ' ansi-source' : '');
     div.dataset.category = item.category;
     div.innerHTML = renderItemHtml(item, query);
     return div;
@@ -1087,9 +1124,32 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
   ctxCopy.addEventListener('click', async () => {
     const sel = window.getSelection()?.toString();
     if (sel) {
-      try { await navigator.clipboard.writeText(sel); }
-      catch { document.execCommand('copy'); }
+      await copyTextToClipboard(sel);
     }
+    hideCtxMenu();
+  });
+  // Writes arbitrary text to the clipboard, with a hidden-textarea fallback
+  // (execCommand('copy') only copies the current selection, not a string).
+  async function copyTextToClipboard(text) {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } finally { document.body.removeChild(ta); }
+    }
+  }
+  ctxCopyAll.addEventListener('click', async () => {
+    // Copy every log line currently in the buffer (regardless of filter).
+    const text = Array.from(logsEl.children)
+      .map((el) => el.textContent ?? '')
+      .join('\\n');
+    await copyTextToClipboard(text);
     hideCtxMenu();
   });
 
@@ -1646,7 +1706,7 @@ export function activate(context: vscode.ExtensionContext) {
             store.add({
               session: session.name,
               category: result.category,
-              ansiSource: false,
+              ansiSource: result.ansiSource,
               output: line,
             });
           }
