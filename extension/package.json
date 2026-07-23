@@ -2,7 +2,7 @@
   "name": "flutter-debugger-plus",
   "displayName": "Flutter Debugger Plus",
   "description": "Searchable Flutter/Dart debug console with ANSI colors, file-link navigation and regex search — sits next to Terminal, Debug Console & Output.",
-  "version": "0.0.10",
+  "version": "1.0.0",
   "publisher": "dattd-01",
   "license": "MIT",
   "repository": {
@@ -58,6 +58,25 @@
         "command": "flutterDebuggerPlus.addSelectionToChat",
         "title": "Add Selection to Chat",
         "category": "Flutter Debugger Plus"
+      },
+      {
+        "command": "flutterDebuggerPlus.focusFilter",
+        "title": "Focus Console Filter",
+        "category": "Flutter Debugger Plus"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "flutterDebuggerPlus.focusFilter",
+        "key": "ctrl+f",
+        "mac": "cmd+f",
+        "when": "focusedView == 'flutterDebuggerPlus.consoleView'"
+      },
+      {
+        "command": "flutterDebuggerPlus.addSelectionToChat",
+        "key": "ctrl+l",
+        "mac": "cmd+l",
+        "when": "focusedView == 'flutterDebuggerPlus.consoleView'"
       }
     ],
     "menus": {

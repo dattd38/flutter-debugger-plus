@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.0
+
+### Added
+
+- **Host keybindings** for `Ctrl/Cmd+F` (focus console filter) and `Ctrl/Cmd+L` (Add to Chat) when Flutter Console+ is focused — so the workbench / Antigravity Agent shortcut does not steal the chord.
+- **Add to Chat** pastes selected log text straight into the **current** IDE chat input (Cursor / VS Code / Antigravity). No temp file, no Save dialog, no forced new chat tab.
+
+### Fixed
+
+- **Ctrl/Cmd+F** no longer also opens editor Find while the console filter is focused (capture-phase handling + package keybinding).
+- **Ctrl/Cmd+L** on Antigravity / Cursor no longer opens a disposable untitled buffer or a Save popup.
+
 ## 0.0.10
 
 ### Added

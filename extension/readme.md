@@ -21,7 +21,8 @@ Detects file references in log output and makes them clickable.
 - Filter input always at top with **Cc** · **W** · **.\*** toggles and match navigation
 - **Clear (✕)** button inside the filter field — appears when text is present; also clears with `ESC`
 - `↑` / `↓` in filter for search history · `ESC` clears filter
-- `Cmd+F` / `Ctrl+F` focuses filter with selected text
+- `Cmd+F` / `Ctrl+F` focuses filter with selected text (scoped to the console — does not also open editor Find)
+- Works in **Cursor**, **VS Code**, and **Antigravity IDE**
 
 ### 🧰 Console Toolbar
 
@@ -30,7 +31,7 @@ Detects file references in log output and makes them clickable.
 - **Soft wrap** toggle — wrap long lines or scroll horizontally
 - **Scroll to the end** (auto-follow toggle — releases when you scroll up)
 - **Clear logs** · right-click log area for **Copy** / **Copy All** / **Add to Chat** / **Clear Log**
-- **Add to Chat** — select log text and press `Ctrl+L` / `Cmd+L` (same idea as Terminal) to prefill the IDE chat with that text (no temp file tab)
+- **Add to Chat** — select log text and press `Ctrl+L` / `Cmd+L` to paste into the **current** IDE chat input (no temp file / no new chat tab)
 
 ### 🔤 Configurable Log Typography
 

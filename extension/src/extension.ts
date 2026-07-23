@@ -246,6 +246,20 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
     await vscode.commands.executeCommand(`${ConsoleViewProvider.viewType}.focus`);
   }
 
+  /** Host keybinding → webview: focus the in-console filter (Ctrl/Cmd+F). */
+  focusFilter() {
+    this.view?.webview.postMessage({ type: 'focusFilter' });
+  }
+
+  /** Host keybinding → webview: add current selection to IDE chat (Ctrl/Cmd+L). */
+  requestAddSelectionToChat() {
+    this.view?.webview.postMessage({ type: 'requestAddToChat' });
+  }
+
+  hasWebview(): boolean {
+    return !!this.view;
+  }
+
   /** Open the console and highlight/scroll to the given selection text. */
   async revealAndHighlight(text: string) {
     const trimmed = text.trim();
@@ -1308,14 +1322,15 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
   document.addEventListener('scroll', hideCtxMenu, true);
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') hideCtxMenu();
-    // Ctrl/Cmd+L — same idea as Terminal: send selection into IDE chat
+    // Ctrl/Cmd+L — same idea as Terminal: send selection into IDE chat.
+    // Always consume the chord while the console has focus so host shortcuts
+    // (e.g. Antigravity "Toggle Agent") do not also fire.
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'l' || e.key === 'L')) {
-      if (addSelectionToChat()) {
-        e.preventDefault();
-        e.stopPropagation();
-      }
+      e.preventDefault();
+      e.stopPropagation();
+      addSelectionToChat();
     }
-  });
+  }, true);
 
   stickBtn.addEventListener('click', () => {
     autoStickBottom = !autoStickBottom;
@@ -1421,13 +1436,16 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
     }
   });
 
-  // Cmd+F / Ctrl+F → focus filter, prefill selection
+  // Cmd+F / Ctrl+F → focus filter, prefill selection.
+  // Capture-phase + stopPropagation: without this the workbench still runs
+  // actions.find / editor Find at the same time (common on Antigravity / VS Code forks).
   document.addEventListener('keydown', (e) => {
-    if (!(e.metaKey || e.ctrlKey) || e.key !== 'f') return;
+    if (!(e.metaKey || e.ctrlKey) || (e.key !== 'f' && e.key !== 'F')) return;
     e.preventDefault();
+    e.stopPropagation();
     const sel = window.getSelection()?.toString().trim() || null;
     focusFilter(sel);
-  });
+  }, true);
 
   // Click file links → postMessage to extension host
   logsEl.addEventListener('click', (e) => {
@@ -1471,6 +1489,18 @@ class ConsoleViewProvider implements vscode.WebviewViewProvider {
     }
     if (msg.type === 'revealText') {
       revealTextInLogs(String(msg.text ?? ''));
+      return;
+    }
+    if (msg.type === 'focusFilter') {
+      const sel = window.getSelection()?.toString().trim() || null;
+      focusFilter(sel);
+      return;
+    }
+    if (msg.type === 'requestAddToChat') {
+      if (!addSelectionToChat()) {
+        // No selection — still notify host so it can focus chat / copy nothing.
+        vscode.postMessage({ type: 'addToChat', text: '' });
+      }
       return;
     }
   });
@@ -1826,11 +1856,23 @@ async function stopFlutterDebug() {
   }
 }
 
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Focus the IDE chat / agent panel across Cursor, VS Code, and Antigravity.
+ * Prefer composer.focusComposer — opens the active chat without creating a new tab.
+ */
 async function focusIdeChat(available?: Set<string>): Promise<boolean> {
   const cmds = available ?? new Set(await vscode.commands.getCommands(true));
   for (const id of [
-    'aichat.newchataction',
     'composer.focusComposer',
+    'aichat.newchataction',
+    // Antigravity / other forks (best-effort)
+    'antigravity.openAgentPanel',
+    'antigravity.toggleAgentPanel',
+    'workbench.action.chat.toggle',
     'workbench.action.chat.open',
   ]) {
     if (!cmds.has(id)) continue;
@@ -1845,39 +1887,79 @@ async function focusIdeChat(available?: Set<string>): Promise<boolean> {
 }
 
 /**
- * Send selected console text into the IDE chat (Cursor/VS Code), similar to
- * Ctrl/Cmd+L on the integrated Terminal.
- *
- * Prefills chat with the selection text directly — no temp file / no editor tab.
+ * Focus the current chat input and paste text into it.
+ * No temp file / no new chat tab.
+ */
+async function pasteTextIntoCurrentChat(text: string, available: Set<string>): Promise<boolean> {
+  let previousClipboard = '';
+  try {
+    previousClipboard = await vscode.env.clipboard.readText();
+  } catch {
+    /* ignore */
+  }
+
+  try {
+    await vscode.env.clipboard.writeText(text);
+
+    // Focus current composer first (Cursor). Avoid chat.open — opens a new tab.
+    if (available.has('composer.focusComposer')) {
+      await vscode.commands.executeCommand('composer.focusComposer');
+    } else if (!(await focusIdeChat(available))) {
+      return false;
+    }
+
+    // Let the chat input take focus before paste.
+    await delay(150);
+
+    try {
+      await vscode.commands.executeCommand('editor.action.clipboardPasteAction');
+    } catch {
+      try {
+        await vscode.commands.executeCommand('type', { text });
+      } catch {
+        return false;
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await delay(100);
+    try {
+      await vscode.env.clipboard.writeText(previousClipboard);
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+/**
+ * Send selected console text into the IDE chat — paste into the *current* tab.
  */
 async function addTextToIdeChat(text: string): Promise<void> {
   const trimmed = text.trim();
+  const available = new Set(await vscode.commands.getCommands(true));
+
   if (!trimmed) {
-    await focusIdeChat();
+    await focusIdeChat(available);
     return;
   }
 
-  const available = new Set(await vscode.commands.getCommands(true));
-
-  // Prefer opening chat with the selection already in the input.
-  if (available.has('workbench.action.chat.open')) {
-    try {
-      await vscode.commands.executeCommand('workbench.action.chat.open', { query: trimmed });
-      return;
-    } catch {
-      /* fall through */
-    }
+  // Preferred: focus current chat + paste plain text.
+  if (await pasteTextIntoCurrentChat(trimmed, available)) {
+    return;
   }
 
-  const focused = await focusIdeChat(available);
+  // Last resort: copy + ask user to paste.
   try {
     await vscode.env.clipboard.writeText(trimmed);
-    if (focused) {
-      vscode.window.setStatusBarMessage(
-        'Flutter Debugger Plus: selection copied — paste into Chat (⌘/Ctrl+V)',
-        4000
-      );
-    }
+    const focused = await focusIdeChat(available);
+    vscode.window.setStatusBarMessage(
+      focused
+        ? 'Flutter Debugger Plus: selection copied — paste into Chat (⌘/Ctrl+V)'
+        : 'Flutter Debugger Plus: selection copied to clipboard',
+      4000
+    );
   } catch {
     /* ignore */
   }
@@ -1899,14 +1981,22 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('flutterDebuggerPlus.selectLaunchConfig', () => selectLaunchConfig(context)),
     vscode.commands.registerCommand('flutterDebuggerPlus.debug',            () => startFlutterDebug(context)),
     vscode.commands.registerCommand('flutterDebuggerPlus.stopDebug',        () => stopFlutterDebug()),
-    vscode.commands.registerCommand('flutterDebuggerPlus.addSelectionToChat', async () => {
-      // Command palette fallback — asks for text if invoked without webview selection.
-      const text = await vscode.window.showInputBox({
-        prompt: 'Text to add to Chat (or select text in Flutter Console+ and press Ctrl/Cmd+L)',
-        placeHolder: 'Paste log selection…',
-      });
-      if (text != null) await addTextToIdeChat(text);
-    })
+    vscode.commands.registerCommand('flutterDebuggerPlus.addSelectionToChat', () => {
+      // Prefer selection from the focused console webview (keybinding path).
+      // Command Palette with no webview selection falls back to an input box.
+      if (provider.hasWebview()) {
+        provider.requestAddSelectionToChat();
+        return;
+      }
+      return (async () => {
+        const text = await vscode.window.showInputBox({
+          prompt: 'Text to add to Chat (or select text in Flutter Console+ and press Ctrl/Cmd+L)',
+          placeHolder: 'Paste log selection…',
+        });
+        if (text != null) await addTextToIdeChat(text);
+      })();
+    }),
+    vscode.commands.registerCommand('flutterDebuggerPlus.focusFilter', () => provider.focusFilter()),
   );
 
   context.subscriptions.push(vscode.debug.onDidStartDebugSession(async (session) => {
